@@ -56,7 +56,7 @@
   * { box-sizing: border-box; }
   body {
     margin: 0; background: var(--po-bg); color: var(--po-ink); font-family: var(--po-sans);
-    height: 100vh; overflow: hidden; font-size: 14px;
+    height: 100vh; height: 100dvh; overflow: hidden; font-size: 14px;
   }
   button, input, select, textarea { font-family: inherit; color: inherit; }
   /* Matches the mockup's own reset (#prism-complete button{border:0}) --
@@ -67,7 +67,7 @@
      setting border:none itself. */
   button { cursor: pointer; border: 0; }
 
-  .po-shell { display: flex; height: 100vh; }
+  .po-shell { display: flex; height: 100vh; height: 100dvh; }
 
   /* Rail -- brand, one primary action, the 4 workspace pages, then real
      session continuity (mockup's "PINNED INVESTIGATION" caption/button,
@@ -166,12 +166,22 @@
   .po-theme-toggle button[aria-pressed="true"]:hover { color: var(--po-accent); }
 
   /* Main column */
-  .po-main { flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100vh; }
+  .po-main { flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
   .po-top {
     flex-shrink: 0; padding: 12px 30px; border-bottom: 1px solid var(--po-line);
     display: flex; align-items: center; justify-content: space-between;
     font-size: 11px; color: var(--po-muted);
   }
+  .po-topleft { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .po-topright { display: flex; align-items: center; gap: 14px; }
+  /* Only shown below the phone/tablet breakpoint, where the rail becomes
+     an off-canvas drawer (see the max-width: 860px block at the end). */
+  .po-menubtn {
+    display: none; align-items: center; justify-content: center; flex-shrink: 0;
+    width: 36px; height: 36px; margin-left: -8px; background: transparent; color: var(--po-ink); border-radius: 7px;
+  }
+  .po-menubtn:hover { background: var(--po-soft); }
+  .po-railbackdrop { display: none; }
 
   /* Capped-width column, centered -- but a wider cap than before, so the
      centering gutter next to the 320px-wide .po-rail stays narrow instead
@@ -931,6 +941,76 @@
   }
 
   .ps-loadmore { display: block; width: 100%; margin: 14px 0; text-align: center; }
+
+  /* Touch screens have no hover, so the session row's share/rename/delete
+     buttons (opacity: 0 until :hover above) would be unreachable. */
+  @media (hover: none) {
+    .po-saved-rename, .po-saved-delete, .po-saved-share { opacity: 1; padding: 6px; }
+  }
+
+  /* Phones and portrait tablets: the 320px rail turns into an off-canvas
+     drawer opened from .po-menubtn, and fixed-width layouts collapse to a
+     single column. Same breakpoint as the login page's own. */
+  @media (max-width: 860px) {
+    .po-menubtn { display: inline-flex; }
+    .po-rail {
+      position: fixed; top: 0; bottom: 0; left: 0; z-index: 40; width: min(320px, 86vw);
+      transform: translateX(-100%); visibility: hidden;
+      transition: transform 0.2s ease, visibility 0s linear 0.2s;
+    }
+    .po-shell.rail-open .po-rail {
+      transform: none; visibility: visible; transition: transform 0.2s ease;
+      box-shadow: 0 0 40px rgba(0, 0, 0, 0.3);
+    }
+    .po-shell.rail-open .po-railbackdrop {
+      display: block; position: fixed; inset: 0; z-index: 35; background: #080c1d80;
+    }
+    /* The drawer scrolls as a whole on short screens, so the session list
+       keeps a usable height instead of being squeezed to nothing by nav. */
+    .po-rail { overflow-y: auto; }
+    .po-sessionlist { flex: none; min-height: 160px; overflow-y: visible; }
+    .po-railnav button, .po-saved { padding-top: 11px; padding-bottom: 11px; }
+
+    .po-top { padding: 8px 14px; gap: 10px; }
+    .po-topleft #poBreadcrumb { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .po-theme-toggle button { padding: 5px 7px; }
+    .po-page { padding: 18px 14px 24px; }
+    .po-title { font-size: 24px; letter-spacing: -0.5px; }
+    .po-invest-title { font-size: 21px; }
+    .po-q { font-size: 17px; }
+
+    /* iOS Safari zooms the whole page into any focused field under 16px;
+       !important because many fields set their own smaller size via more
+       specific selectors above. */
+    input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea { font-size: 16px !important; }
+
+    .po-composefoot { flex-wrap: wrap; }
+    .po-composefoot .po-primary { margin-left: auto; }
+    .po-recent { flex-direction: column; gap: 6px; }
+    .po-composer-bar input[type=text] { min-width: 0; }
+
+    .po-session-controls { flex-direction: column; align-items: stretch; gap: 12px; }
+    .po-control-divider { display: none; }
+    .po-control-row { flex-wrap: wrap; }
+    .po-control-row select { flex: 1 1 140px; min-width: 0; }
+    .po-draftcombo { flex: 1 1 auto; }
+    .po-draftcombo-input { width: 100%; }
+    .po-draftcombo-list { width: min(340px, calc(100vw - 28px)); }
+    .po-viewtabs { gap: 16px; }
+    .po-actcontrols { flex-wrap: wrap; }
+
+    .po-document { grid-template-columns: 1fr; gap: 12px; }
+    .po-toc { display: flex; gap: 14px; overflow-x: auto; border-bottom: 1px solid var(--po-line); }
+    .po-toc button { width: auto; white-space: nowrap; }
+    .po-docpaper { padding: 16px; }
+    .po-paragraph { padding-right: 4px; }
+    .po-coverage-row { grid-template-columns: 1fr; gap: 8px; }
+
+    .po-evidence { width: 100%; max-width: 100%; padding: 18px 16px; }
+    .po-close { font-size: 24px; padding: 4px 8px; }
+    .po-toast { left: 14px; right: 14px; max-width: none; bottom: 14px; }
+    .ps-dialog { width: calc(100% - 20px); max-height: 90%; }
+  }
   @media (max-width: 600px) {
     .ps-pipeline { grid-template-columns: 1fr; }
     .ps-stage p { min-height: 0; }
@@ -949,8 +1029,9 @@
 const PRISM_PREFIX = "__PRISM_URL_PREFIX__";
 const IS_DATA_ADMIN = __IS_DATA_ADMIN__;</script>
 <div id="poToast" class="po-toast" hidden></div>
-<div class="po-shell">
-  <aside class="po-rail">
+<div class="po-shell" id="poShell">
+  <div class="po-railbackdrop" id="poRailBackdrop"></div>
+  <aside class="po-rail" id="poRail">
     <div class="po-brand">
       <svg class="po-brand-mark" viewBox="0 0 44 32" role="img" aria-label="Prism logo: a beam entering a prism and splitting into a spectrum">
         <line x1="2" y1="16" x2="15" y2="16" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
@@ -998,8 +1079,13 @@ const IS_DATA_ADMIN = __IS_DATA_ADMIN__;</script>
 
   <div class="po-main">
     <header class="po-top">
-      <span id="poBreadcrumb">Investigations</span>
-      <div style="display:flex; align-items:center; gap:14px;">
+      <div class="po-topleft">
+        <button type="button" class="po-menubtn" id="poMenuBtn" aria-label="Open menu" aria-controls="poRail" aria-expanded="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+        <span id="poBreadcrumb">Investigations</span>
+      </div>
+      <div class="po-topright">
         <button type="button" id="poResearchStatusPill" class="po-pill po-research-status" hidden></button>
         <div class="po-theme-toggle" role="group" aria-label="Theme">
           <button type="button" data-theme="light" aria-pressed="false">Light</button>
@@ -1479,6 +1565,29 @@ function go(name) {
   }
 }
 document.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => go(b.dataset.goto)));
+
+// -- Mobile rail drawer. Below 860px (see the CSS block of the same width)
+// the rail is off-canvas; picking anything that leaves the rail -- a page,
+// a session, New investigation -- closes it again. Clicks inside a session
+// row's own controls (share/rename/delete, the rename input) keep it open.
+const poShellEl = document.getElementById('poShell');
+const poMenuBtnEl = document.getElementById('poMenuBtn');
+const poRailMedia = window.matchMedia('(max-width: 860px)');
+function setRailOpen(open) {
+  poShellEl.classList.toggle('rail-open', open);
+  poMenuBtnEl.setAttribute('aria-expanded', String(open));
+}
+poMenuBtnEl.addEventListener('click', () => setRailOpen(!poShellEl.classList.contains('rail-open')));
+document.getElementById('poRailBackdrop').addEventListener('click', () => setRailOpen(false));
+document.getElementById('poRail').addEventListener('click', (e) => {
+  if (!poRailMedia.matches) return;
+  if (e.target.closest('input, .po-saved-share, .po-saved-rename, .po-saved-delete')) return;
+  if (e.target.closest('[data-goto], #poNewBtn, .po-saved')) setRailOpen(false);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && poShellEl.classList.contains('rail-open')) setRailOpen(false);
+});
+poRailMedia.addEventListener('change', (e) => { if (!e.matches) setRailOpen(false); });
 
 function view(name) {
   document.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== name; });
