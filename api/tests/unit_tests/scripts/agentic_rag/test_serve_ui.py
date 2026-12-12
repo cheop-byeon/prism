@@ -3,10 +3,13 @@ from types import SimpleNamespace
 import pytest
 
 from scripts.agentic_rag.serve_ui import (
+    _PUBLIC_PATHS,
     _SPECTRUM_PORT,
     IndexPage,
     _is_data_admin_route,
+    _public_base_url,
     _render_spectrum_page,
+    _render_unsubscribe_page,
     _resolve_index_page,
     _spectrum_home_url,
 )
@@ -116,3 +119,52 @@ class TestIsDataAdminRoute:
         # Research/Sessions/Feedback and read-only browsing were already
         # open to any logged-in account by design.
         assert _is_data_admin_route(path) is False
+
+
+class TestPublicBaseUrl:
+    def test_behind_nginx_uses_console_web_url_plus_prefix(self):
+        assert (
+            _public_base_url("/prism", "https://prism.uiocloud.no/", "http://10.0.0.5:8766/")
+            == "https://prism.uiocloud.no/prism"
+        )
+
+    def test_local_dev_uses_the_requests_own_host(self):
+        assert _public_base_url("", "http://localhost:3000", "http://localhost:8766/") == "http://localhost:8766"
+
+
+class TestAnnouncementRoutesAccess:
+    def test_announcement_api_is_admin_only(self):
+        assert _is_data_admin_route("/api/admin/announcements")
+
+    def test_unsubscribe_page_is_reachable_without_logging_in(self):
+        assert "/unsubscribe" in _PUBLIC_PATHS
+        assert not _is_data_admin_route("/unsubscribe")
+
+
+class TestRenderUnsubscribePage:
+    def test_subscribed_account_gets_an_unsubscribe_button(self):
+        html = _render_unsubscribe_page(email="a@example.org", opted_out=False, account_id="acct", token="tok")
+
+        assert 'name="action" value="unsubscribe"' in html
+        assert '<form method="post">' in html
+        assert "a@example.org" in html
+
+    def test_unsubscribed_account_can_resubscribe(self):
+        html = _render_unsubscribe_page(email="a@example.org", opted_out=True, account_id="acct", token="tok")
+
+        assert 'name="action" value="resubscribe"' in html
+        assert "You&#x27;re unsubscribed" in html or "You're unsubscribed" in html
+
+    def test_invalid_link_shows_no_form(self):
+        html = _render_unsubscribe_page(email=None, opted_out=False, account_id="", token="")
+
+        assert "<form" not in html
+        assert "isn't valid" in html
+
+    def test_escapes_values_from_the_link(self):
+        html = _render_unsubscribe_page(
+            email="<b>x</b>@example.org", opted_out=False, account_id='"><script>', token="t"
+        )
+
+        assert "<script>" not in html
+        assert "<b>x</b>" not in html
