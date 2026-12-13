@@ -2160,7 +2160,14 @@ def _resolve_latest_draft_revision(draft_name: str) -> str | None:
 # document-structure parser. Two+ spaces before the title (also
 # convention) avoids matching a body sentence that happens to start with
 # "5.1 was...".
-_SECTION_HEADING_RE = re.compile(r"^(\d+(?:\.\d+)*\.?)[ \t]{2,}([A-Z][^\n]{0,78})[ \t]*$", re.MULTILINE)
+# Headings sit at column 0: "4.2.  OPEN Message Format" (two spaces, modern
+# RFCs), or with one space when the number has a dot, as older RFCs write
+# them ("3.2.1. Format", RFC 1035; "1.1 Purpose", RFC 2616). A bare number
+# with one space is not taken: "28 Aug 1980" (RFC 768) is a date, not section 28.
+_SECTION_HEADING_RE = re.compile(
+    r"^(\d+(?:\.\d+)*\.?)[ \t]{2,}([A-Z][^\n]{0,78})[ \t]*$|^(\d+\.(?:\d+\.?)*)[ \t]([A-Z][^\n]{0,78})[ \t]*$",
+    re.MULTILINE,
+)
 
 
 def _segment_document_text(text: str) -> list[dict]:
@@ -2189,8 +2196,8 @@ def _segment_document_text(text: str) -> list[dict]:
             continue
         sections.append(
             {
-                "number": m.group(1).rstrip("."),
-                "title": m.group(2).strip(),
+                "number": (m.group(1) or m.group(3)).rstrip("."),
+                "title": (m.group(2) or m.group(4)).strip(),
                 "text": body,
             }
         )
