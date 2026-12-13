@@ -711,6 +711,64 @@ def _is_data_admin(account) -> bool:
     )
 
 
+_PUBLIC_PATHS = frozenset(
+    {"/login", "/login-hero.jpg", "/favicon.svg", "/prism-logo-email.svg", "/api/signup", "/unsubscribe"}
+)
+
+
+def _public_base_url(url_prefix: str, console_web_url: str | None, request_host_url: str) -> str:
+    """Prism's public address, for links inside emails. Behind nginx (a URL
+    prefix is set) Prism lives under CONSOLE_WEB_URL + prefix; in local dev
+    it's whatever host and port the admin's own request came in on."""
+    if url_prefix:
+        return (console_web_url or request_host_url).rstrip("/") + url_prefix
+    return request_host_url.rstrip("/")
+
+
+def _render_unsubscribe_page(*, email: str | None, opted_out: bool, account_id: str, token: str) -> str:
+    """The page an emailed unsubscribe link opens. Unsubscribing takes a
+    button press (a POST), not just the link visit, so mail scanners that
+    prefetch links can't unsubscribe someone by accident."""
+    import html as html_lib
+
+    if email is None:
+        heading = "This link isn't valid"
+        message = "It may be incomplete. Copy the whole link from the email and try again."
+        form = ""
+    else:
+        heading = "You're unsubscribed" if opted_out else "Product updates from Prism"
+        state = "won't" if opted_out else "will"
+        message = (
+            f"<strong>{html_lib.escape(email)}</strong> {state} receive emails about new Prism features. "
+            "Service notices, such as planned maintenance, are still sent to every account."
+        )
+        action, label = ("resubscribe", "Resubscribe") if opted_out else ("unsubscribe", "Unsubscribe")
+        form = (
+            f'<form method="post"><input type="hidden" name="a" value="{html_lib.escape(account_id)}">'
+            f'<input type="hidden" name="t" value="{html_lib.escape(token)}">'
+            f'<input type="hidden" name="action" value="{action}">'
+            f'<button type="submit">{label}</button></form>'
+        )
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prism email preferences</title><link rel="icon" type="image/svg+xml" href="{_URL_PREFIX}/favicon.svg">
+<style>
+  :root {{ color-scheme: light dark; }}
+  body {{ margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: light-dark(#f5f6ff, #0c1020); color: light-dark(#25284c, #eff1ff);
+    padding: 20px; box-sizing: border-box; }}
+  main {{ max-width: 440px; background: light-dark(#ffffff, #151b30); border: 1px solid light-dark(#dce0f4, #2d3656);
+    border-radius: 14px; padding: 28px; }}
+  h1 {{ font: 500 22px Georgia, serif; margin: 0 0 12px; }}
+  p {{ font-size: 14px; line-height: 1.6; color: light-dark(#636987, #a5aecb); margin: 0 0 20px; }}
+  p strong {{ color: light-dark(#25284c, #eff1ff); font-weight: 600; }}
+  button {{ background: linear-gradient(110deg, #6350ca, #a18af8); color: #fff; border: 0; border-radius: 7px;
+    padding: 10px 18px; font-size: 14px; font-weight: 600; cursor: pointer; }}
+</style></head>
+<body><main><h1>{heading}</h1><p>{message}</p>{form}</main></body></html>"""
+
+
 def main() -> None:
     from flask import g, jsonify, make_response, redirect, request
 
@@ -727,7 +785,10 @@ def main() -> None:
         # the form that logs them in (or the hero image it displays) --
         # everything else in this app is gated, these two routes are the
         # deliberate exception.
-        if path in ("/login", "/login-hero.jpg", "/favicon.svg", "/prism-logo-email.svg", "/api/signup"):
+        # /unsubscribe is reached from an emailed link by people who may not
+        # be logged in; it authenticates with the link's own signed token.
+        if path in _PUBLIC_PATHS:
+
             return None
         account = _authenticate_console_request(request)
         if account is None:
@@ -2206,6 +2267,88 @@ def main() -> None:
         stats = AgenticRagSessionService.get_observability_stats(days=days)
         stats["by_account"] = AgenticRagSessionService.get_per_account_observability_stats(days=days)
         return jsonify(stats)
+
+    @app.route(f"{_URL_PREFIX}/api/admin/announcements", methods=["GET"])
+    def api_admin_announcements():
+        """Recent announcements plus how many accounts each kind would reach
+        right now, for the Users page's compose panel."""
+        from services.prism_announcement_service import PrismAnnouncementService
+
+        return jsonify(
+            {
+                "history": PrismAnnouncementService.list_history(),
+                "recipients": PrismAnnouncementService.recipient_counts(),
+            }
+        )
+
+    @app.route(f"{_URL_PREFIX}/api/admin/announcements", methods=["POST"])
+    def api_admin_send_announcement():
+        """Send an announcement to every eligible account, or with
+        {"test": true} only to the admin sending it. A test is sent right
+        away rather than queued, so a mail problem shows up as an error here
+        instead of failing quietly in the worker."""
+        import logging
+
+        from configs import dify_config
+        from extensions.ext_mail import mail
+        from libs.email_i18n import get_email_i18n_service
+        from services.prism_announcement_service import AnnouncementError, PrismAnnouncementService
+
+        payload = request.get_json(silent=True) or {}
+        try:
+            draft = PrismAnnouncementService.validate(
+                payload.get("kind", ""), payload.get("subject", ""), payload.get("body", "")
+            )
+        except AnnouncementError as exc:
+            return jsonify({"error": str(exc)}), 400
+        if not mail.is_inited():
+            return jsonify({"error": "Email isn't configured on this server (MAIL_TYPE is not set)."}), 503
+
+        base_url = _public_base_url(_URL_PREFIX, dify_config.CONSOLE_WEB_URL, request.host_url)
+        if payload.get("test") is True:
+            html_content = PrismAnnouncementService.render_for(
+                draft, {"account_id": g.account.id, "email": g.account.email}, base_url
+            )
+            try:
+                get_email_i18n_service().send_raw_email(
+                    to=g.account.email, subject=f"[Test] {draft['subject']}", html_content=html_content
+                )
+            except Exception:
+                logging.getLogger(__name__).exception("Test announcement to %s failed", g.account.id)
+                return jsonify({"error": "The mail provider rejected the test email. Check the server logs."}), 502
+            return jsonify({"result": "success", "test": True, "sent_to": g.account.email})
+
+        try:
+            announcement = PrismAnnouncementService.send(draft, g.account, base_url)
+        except AnnouncementError as exc:
+            return jsonify({"error": str(exc)}), 409
+        return jsonify({"result": "success", "id": announcement.id, "recipient_count": announcement.recipient_count})
+
+    @app.route(f"{_URL_PREFIX}/unsubscribe", methods=["GET", "POST"])
+    def unsubscribe():
+        from extensions.ext_database import db
+        from models.account import Account
+        from services.prism_announcement_service import PrismAnnouncementService
+
+        source = request.form if request.method == "POST" else request.args
+        account_id = (source.get("a") or "").strip()
+        token = (source.get("t") or "").strip()
+        account = (
+            db.session.get(Account, account_id)
+            if PrismAnnouncementService.verify_unsubscribe_token(account_id, token)
+            else None
+        )
+        headers = {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"}
+        if account is None:
+            page = _render_unsubscribe_page(email=None, opted_out=False, account_id="", token="")
+            return page, 400, headers
+        if request.method == "POST":
+            action = source.get("action")
+            if action in ("unsubscribe", "resubscribe"):
+                PrismAnnouncementService.set_opted_out(account.id, action == "unsubscribe")
+        opted_out = PrismAnnouncementService.is_opted_out(account.id)
+        page = _render_unsubscribe_page(email=account.email, opted_out=opted_out, account_id=account_id, token=token)
+        return page, 200, headers
 
     @app.route(f"{_URL_PREFIX}/api/admin/users", methods=["GET"])
     def api_admin_users():

@@ -1026,6 +1026,14 @@
 
   .ps-loadmore { display: block; width: 100%; margin: 14px 0; text-align: center; }
 
+  /* Users page -- email announcement composer + send history. */
+  .po-annpanel { background: var(--po-paper); border: 1px solid var(--po-line); border-radius: 12px; padding: 18px; margin-bottom: 8px; }
+  .po-annpanel .po-evswitch { margin-bottom: 8px; }
+  .po-annpanel textarea.ps-field { resize: vertical; min-height: 140px; font: 14px/1.6 var(--po-sans); }
+  .po-annpanel .po-actions { margin-top: 14px; justify-content: flex-end; }
+  .po-annprogress { color: var(--po-muted); font-size: 11px; white-space: nowrap; }
+  .po-annprogress.is-done { color: var(--po-added); }
+
   /* Touch screens have no hover, so the session row's share/rename/delete
      buttons (opacity: 0 until :hover above) would be unreachable. */
   @media (hover: none) {
@@ -1567,6 +1575,27 @@ const IS_DATA_ADMIN = __IS_DATA_ADMIN__;</script>
     <section class="po-page" data-page="users" hidden>
       <div class="po-eyebrow">Operations / Users</div>
       <div class="pm-pagehead"><div><h1 class="po-title">Who has access.</h1><p>Every registered account -- data maintainers only.</p></div></div>
+
+      <div class="po-sectionhead"><h2>Email users</h2><small id="poAnnReach"></small></div>
+      <form class="po-annpanel" id="poAnnForm" novalidate>
+        <div class="po-evswitch" role="group" aria-label="Announcement type">
+          <button type="button" data-ann-kind="maintenance" aria-pressed="true">Service notice</button>
+          <button type="button" data-ann-kind="feature" aria-pressed="false">Product update</button>
+        </div>
+        <p class="po-tiny" id="poAnnKindHint"></p>
+        <label class="ps-formlabel" for="poAnnSubject">Subject</label>
+        <input class="ps-field" id="poAnnSubject" type="text" maxlength="200" placeholder="Planned maintenance on Saturday 09:00–11:00 CET">
+        <label class="ps-formlabel" for="poAnnBody">Message</label>
+        <textarea class="ps-field" id="poAnnBody" rows="8" maxlength="20000" placeholder="Prism will be unavailable while we upgrade the database. Sessions in progress will be saved."></textarea>
+        <p class="po-tiny">Plain text. Leave a blank line between paragraphs; links become clickable.</p>
+        <div class="po-actions">
+          <button type="button" class="po-secondary" id="poAnnTestBtn">Send a test to me</button>
+          <button type="submit" class="po-primary" id="poAnnSendBtn">Send to everyone</button>
+        </div>
+      </form>
+      <div id="poAnnHistory"></div>
+
+      <div class="po-sectionhead"><h2>Accounts</h2></div>
       <div id="poUsersBody"><p class="corpora-hint">Loading…</p></div>
     </section>
 
@@ -1659,6 +1688,7 @@ function go(name) {
   // click, well after the whole script has finished its first pass.
   if (name === 'coverage') renderCoverage();
   if (name === 'workspace') renderReadingDesk();
+  if (name === 'users' && _pageOpened[name]) loadAnnouncements();
   if (!_pageOpened[name]) {
     _pageOpened[name] = true;
     if (name === 'tools') loadToolsPage();
@@ -5106,7 +5136,99 @@ function runUsage() {
 // _is_data_admin check /api/observability already uses -- a non-admin
 // just sees the resulting {error} rendered inline, same handling as
 // every other gated fetch in this app).
+// -- Email announcements (Users page). Service notices go to every active
+// account; product updates skip anyone who unsubscribed and carry an
+// unsubscribe link -- see services/prism_announcement_service.py.
+const ANN_KIND_HINTS = {
+  maintenance: 'For downtime and changes people need to know about. Goes to every active account.',
+  feature: 'For new features and news. Skips anyone who unsubscribed; each email has an unsubscribe link.',
+};
+let annKind = 'maintenance';
+let annReach = { maintenance: 0, feature: 0 };
+let annPollTimer = null;
+
+function annSetKind(kind) {
+  annKind = kind;
+  document.querySelectorAll('[data-ann-kind]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.annKind === kind)));
+  document.getElementById('poAnnKindHint').textContent = ANN_KIND_HINTS[kind];
+  annRenderReach();
+}
+function annRenderReach() {
+  const n = annReach[annKind] || 0;
+  document.getElementById('poAnnReach').textContent = `Reaches ${n} account${n === 1 ? '' : 's'}`;
+  document.getElementById('poAnnSendBtn').textContent = `Send to ${n} account${n === 1 ? '' : 's'}`;
+}
+function annRenderHistory(history) {
+  const el = document.getElementById('poAnnHistory');
+  if (!history.length) { el.innerHTML = ''; return false; }
+  let inProgress = false;
+  const rows = history.map((a) => {
+    const done = a.sent_count + a.failed_count >= a.recipient_count;
+    if (!done) inProgress = true;
+    const failed = a.failed_count ? `, ${a.failed_count} not delivered` : '';
+    const progress = done
+      ? `<span class="po-annprogress is-done">Sent to ${a.sent_count}${failed}</span>`
+      : `<span class="po-annprogress">Sending… ${a.sent_count + a.failed_count} of ${a.recipient_count}</span>`;
+    const when = new Date(a.created_at);
+    const kind = a.kind === 'feature' ? 'Product update' : 'Service notice';
+    return `<tr><td><span title="${escapeHtml(when.toLocaleString())}">${formatRelativeTime(when.getTime() / 1000)}</span></td>
+      <td>${kind}</td><td title="${escapeHtml(a.body)}">${escapeHtml(a.subject)}<small>${escapeHtml(a.sent_by || '')}</small></td><td>${progress}</td></tr>`;
+  }).join('');
+  el.innerHTML = `<div class="pm-tablewrap"><table class="pm-table"><thead><tr>
+      <th>Sent</th><th>Type</th><th>Subject</th><th>Delivery</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  return inProgress;
+}
+function loadAnnouncements() {
+  clearTimeout(annPollTimer);
+  fetch(`${PRISM_PREFIX}/api/admin/announcements`).then((r) => r.json()).then((data) => {
+    if (data.error) throw new Error(data.error);
+    annReach = data.recipients || annReach;
+    annRenderReach();
+    const inProgress = annRenderHistory(data.history || []);
+    const usersVisible = !document.querySelector('[data-page="users"]').hidden;
+    if (inProgress && usersVisible) annPollTimer = setTimeout(loadAnnouncements, 5000);
+  }).catch((err) => {
+    document.getElementById('poAnnHistory').innerHTML = `<div class="po-error">${escapeHtml(err.message || 'Could not load announcements.')}</div>`;
+  });
+}
+function annSubmit(test) {
+  const subject = document.getElementById('poAnnSubject').value.trim();
+  const body = document.getElementById('poAnnBody').value.trim();
+  if (!subject || !body) { showToast('Add a subject and a message first.'); return; }
+  if (!test) {
+    const n = annReach[annKind] || 0;
+    const kind = annKind === 'feature' ? 'product update' : 'service notice';
+    if (!confirm(`Email this ${kind} to ${n} account${n === 1 ? '' : 's'}? It can't be recalled once sent.`)) return;
+  }
+  const buttons = [document.getElementById('poAnnTestBtn'), document.getElementById('poAnnSendBtn')];
+  buttons.forEach((b) => { b.disabled = true; });
+  fetch(`${PRISM_PREFIX}/api/admin/announcements`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind: annKind, subject, body, test }),
+  }).then((r) => r.json()).then((data) => {
+    if (data.error) throw new Error(data.error);
+    if (test) {
+      showToast(`Test sent to ${data.sent_to}.`);
+    } else {
+      showToast(`Sending to ${data.recipient_count} account${data.recipient_count === 1 ? '' : 's'}.`);
+      document.getElementById('poAnnSubject').value = '';
+      document.getElementById('poAnnBody').value = '';
+      loadAnnouncements();
+    }
+  }).catch((err) => {
+    showToast(err.message || 'Could not send the announcement.');
+  }).finally(() => {
+    buttons.forEach((b) => { b.disabled = false; });
+  });
+}
+document.querySelectorAll('[data-ann-kind]').forEach((b) => b.addEventListener('click', () => annSetKind(b.dataset.annKind)));
+document.getElementById('poAnnTestBtn').addEventListener('click', () => annSubmit(true));
+document.getElementById('poAnnForm').addEventListener('submit', (e) => { e.preventDefault(); annSubmit(false); });
+annSetKind('maintenance');
+
 function loadUsersPage() {
+  loadAnnouncements();
   const bodyEl = document.getElementById('poUsersBody');
   bodyEl.innerHTML = '<p class="po-loading">Loading…</p>';
   fetch(`${PRISM_PREFIX}/api/admin/users`).then((r) => r.json()).then((data) => {

@@ -104,6 +104,7 @@ from .human_input_v2 import (
     IMSyncIdentitySnapshot,
 )
 from .ietf_agentic_session_share import IetfAgenticSessionShare
+from .ietf_announcement import IetfAnnouncement, IetfAnnouncementOptOut
 from .ietf_local_source import IetfLocalSource
 from .ietf_rfc_family import (
     IetfRfcCitationEdge,
@@ -370,6 +371,8 @@ __all__ = [
     "IMSyncIdentitySnapshot",
     "IconType",
     "IetfAgenticSessionShare",
+    "IetfAnnouncement",
+    "IetfAnnouncementOptOut",
     "IetfLocalSource",
     "IetfRfcCitationEdge",
     "IetfRfcCitationFetchLog",
