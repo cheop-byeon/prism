@@ -2042,8 +2042,17 @@ def main() -> None:
             _MCP_RATE_LIMITER.increment_rate_limit(account.id)
             return False
 
+        def record_call(tool: str, duration_ms: int, is_error: bool) -> None:
+            from services.prism_mcp_usage_service import PrismMcpUsageService
+
+            PrismMcpUsageService.record(account.id, tool, duration_ms, is_error)
+
         status, payload = handle_message(
-            request.get_json(silent=True), account, request.headers.get("MCP-Protocol-Version"), rate_limited
+            request.get_json(silent=True),
+            account,
+            request.headers.get("MCP-Protocol-Version"),
+            rate_limited,
+            record_call,
         )
         if payload is None:
             return Response(status=status)
@@ -2375,6 +2384,9 @@ def main() -> None:
         days = max(1, min(90, days))
         stats = AgenticRagSessionService.get_observability_stats(days=days)
         stats["by_account"] = AgenticRagSessionService.get_per_account_observability_stats(days=days)
+        from services.prism_mcp_usage_service import PrismMcpUsageService
+
+        stats["mcp"] = PrismMcpUsageService.stats(days=days)
         return jsonify(stats)
 
     @app.route(f"{_URL_PREFIX}/api/admin/announcements", methods=["GET"])

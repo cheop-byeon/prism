@@ -203,6 +203,7 @@ from .oauth import DatasourceOauthParamConfig, DatasourceProvider, OAuthAccessTo
 from .onboarding import AccountStepByStepTourState
 from .personal_access_token import PersonalAccessToken
 from .prism_access_token import PrismAccessToken
+from .prism_mcp_call import PrismMcpCall
 from .provider import (
     LoadBalancingModelConfig,
     Provider,
@@ -439,6 +440,7 @@ __all__ = [
     "PersonalAccessToken",
     "PinnedConversation",
     "PrismAccessToken",
+    "PrismMcpCall",
     "Provider",
     "ProviderModel",
     "ProviderModelSetting",

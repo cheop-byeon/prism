@@ -8,17 +8,26 @@ No tool here calls a language model: Prism only retrieves, and the
 client's assistant does the reasoning on its own plan. That is also why a
 user needs no model of their own in Prism to use these tools.
 
-Phase 1 tools:
+Quick lookup tools (phase 1):
 - find_requirement: exact spec passages for a topic, with section link,
   RFC 2119 requirement level and a status warning.
 - rfc_status: is an RFC current, what replaced it, what updates it.
 - search_documents: RFCs, drafts and WG mail matching a query.
+
+Research tools and the research_decision prompt (phase 2) are in
+prism_mcp_research.py: the tools Prism's own research agent uses, so the
+client's assistant can investigate why a decision was made.
+
+Every tool call is logged (account, tool, duration, failed or not; never
+arguments or results) through handle_message's record_call, for the
+Usage page.
 """
 
 from __future__ import annotations
 
 import logging
 import re
+import time
 from collections.abc import Callable
 from operator import itemgetter
 from typing import Any
@@ -29,11 +38,17 @@ from core.mcp.server.streamable_http import negotiate_protocol_version
 logger = logging.getLogger(__name__)
 
 SERVER_NAME = "Prism"
-SERVER_VERSION = "1.0.0"
+SERVER_VERSION = "1.1.0"
 INSTRUCTIONS = (
-    "Prism answers questions about IETF specifications from the RFC and draft texts and the working-group "
-    "mail archives. Quote passages exactly as returned, keep their section links, and repeat any status "
-    "warning: an obsolete or updated RFC may not be the text to implement."
+    "Prism is the source for questions about IETF specifications: RFCs, Internet-Drafts and working-group "
+    "discussion. Prefer it to memory for any question about what a protocol requires, a default or limit "
+    "value, or whether an RFC is still current, since RFCs get obsoleted and updated. "
+    "For what a spec says, use find_requirement; for whether an RFC is current, rfc_status; to find "
+    "documents, search_documents. Quote passages exactly as returned, keep their section links, and repeat "
+    "any status warning: an obsolete or updated RFC may not be the text to implement. "
+    "For why a working group decided something, use the research_decision prompt, or the research tools "
+    "(start with list_available_ietf_corpora): the reasons are in the mailing-list discussion, not the spec "
+    "text. Cite only links and identifiers a tool returned."
 )
 _STRUCTURED_MIN_VERSION = "2025-06-18"
 
@@ -491,7 +506,36 @@ def render_text(name: str, result: dict) -> str:
     return "\n".join(lines) or "No matches."
 
 
+_research_tool_list: list[mcp_types.Tool] | None = None
+
+
+def _research_tools() -> list[mcp_types.Tool]:
+    global _research_tool_list
+    if _research_tool_list is None:
+        from scripts.agentic_rag.prism_mcp_research import research_tools
+
+        _research_tool_list = research_tools()
+    return _research_tool_list
+
+
+def _is_research_tool(name: str) -> bool:
+    from scripts.agentic_rag.prism_mcp_research import RESEARCH_TOOL_NAMES
+
+    return name in RESEARCH_TOOL_NAMES
+
+
+def _text_result(text: str, *, is_error: bool = False) -> mcp_types.CallToolResult:
+    return mcp_types.CallToolResult(content=[mcp_types.TextContent(type="text", text=text)], isError=is_error)
+
+
 def _call_tool(params: mcp_types.CallToolRequestParams, account, protocol_version: str) -> mcp_types.CallToolResult:
+    if _is_research_tool(params.name):
+        from scripts.agentic_rag.prism_mcp_research import ResearchAccessError, call_research_tool
+
+        try:
+            return _text_result(call_research_tool(params.name, dict(params.arguments or {}), account))
+        except ResearchAccessError as exc:
+            return _text_result(str(exc), is_error=True)
     entry = TOOLS.get(params.name)
     if entry is None:
         raise KeyError(params.name)
@@ -509,12 +553,17 @@ def _call_tool(params: mcp_types.CallToolRequestParams, account, protocol_versio
 
 
 def handle_message(
-    body: Any, account, protocol_header: str | None, rate_limit: Callable[[], bool]
+    body: Any,
+    account,
+    protocol_header: str | None,
+    rate_limit: Callable[[], bool],
+    record_call: Callable[[str, int, bool], None] | None = None,
 ) -> tuple[int, dict | None]:
     """One MCP JSON-RPC message -> (HTTP status, JSON body or None).
 
     rate_limit() is called before each tool call and returns True when the
-    account is over its limit.
+    account is over its limit. record_call(tool, duration_ms, is_error), if
+    given, is called after each tool call, for the Usage page.
     """
     if not isinstance(body, dict):
         return 400, _error(None, mcp_types.INVALID_REQUEST, "Send one JSON-RPC message per request.")
@@ -546,7 +595,10 @@ def handle_message(
             )
             result: mcp_types.Result = mcp_types.InitializeResult(
                 protocolVersion=negotiated,
-                capabilities=mcp_types.ServerCapabilities(tools=mcp_types.ToolsCapability(listChanged=False)),
+                capabilities=mcp_types.ServerCapabilities(
+                    tools=mcp_types.ToolsCapability(listChanged=False),
+                    prompts=mcp_types.PromptsCapability(listChanged=False),
+                ),
                 serverInfo=mcp_types.Implementation(name=SERVER_NAME, version=SERVER_VERSION),
                 instructions=INSTRUCTIONS,
             )
@@ -554,15 +606,38 @@ def handle_message(
             result = mcp_types.EmptyResult()
         elif method == "tools/list":
             structured = version >= _STRUCTURED_MIN_VERSION
-            tools = [tool if structured else tool.model_copy(update={"title": None}) for tool, _fn in TOOLS.values()]
+            tools = [tool for tool, _fn in TOOLS.values()] + _research_tools()
+            if not structured:
+                tools = [tool.model_copy(update={"title": None, "annotations": None}) for tool in tools]
             result = mcp_types.ListToolsResult(tools=tools)
         elif method == "tools/call":
             call = mcp_types.CallToolRequestParams.model_validate(params)
-            if call.name not in TOOLS:
+            if call.name not in TOOLS and not _is_research_tool(call.name):
                 return 200, _error(request_id, mcp_types.INVALID_PARAMS, f"Unknown tool: {call.name}")
             if rate_limit():
                 return 200, _error(request_id, mcp_types.INVALID_REQUEST, "Rate limit reached; try again later.")
-            result = _call_tool(call, account, version)
+            started = time.monotonic()
+            failed = True
+            try:
+                result = _call_tool(call, account, version)
+                failed = result.isError
+            finally:
+                if record_call is not None:
+                    try:
+                        record_call(call.name, int((time.monotonic() - started) * 1000), failed)
+                    except Exception:
+                        logger.exception("Could not record the MCP call to %s", call.name)
+        elif method == "prompts/list":
+            from scripts.agentic_rag.prism_mcp_research import research_prompt_spec
+
+            result = mcp_types.ListPromptsResult(prompts=[research_prompt_spec()])
+        elif method == "prompts/get":
+            from scripts.agentic_rag.prism_mcp_research import RESEARCH_PROMPT_NAME, research_prompt
+
+            get = mcp_types.GetPromptRequestParams.model_validate(params)
+            if get.name != RESEARCH_PROMPT_NAME:
+                return 200, _error(request_id, mcp_types.INVALID_PARAMS, f"Unknown prompt: {get.name}")
+            result = research_prompt(get.arguments)
         else:
             return 200, _error(request_id, mcp_types.METHOD_NOT_FOUND, f"Method not found: {method}")
     except ValueError as exc:
