@@ -201,6 +201,7 @@ from .model import (
 from .oauth import DatasourceOauthParamConfig, DatasourceProvider, OAuthAccessToken
 from .onboarding import AccountStepByStepTourState
 from .personal_access_token import PersonalAccessToken
+from .prism_access_token import PrismAccessToken
 from .provider import (
     LoadBalancingModelConfig,
     Provider,
@@ -434,6 +435,7 @@ __all__ = [
     "PermissionEnum",
     "PersonalAccessToken",
     "PinnedConversation",
+    "PrismAccessToken",
     "Provider",
     "ProviderModel",
     "ProviderModelSetting",

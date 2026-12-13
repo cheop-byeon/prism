@@ -1026,6 +1026,25 @@
     .ps-dialogbody { padding: 16px; }
     .ps-dialoghead { padding: 16px; }
   }
+  /* Connect an assistant (MCP access tokens) */
+  .pc-intro { max-width: 760px; color: var(--po-muted); font-size: 13px; line-height: 1.55; margin: 0 0 18px; }
+  .pc-card { border: 1px solid var(--po-line); border-radius: 10px; padding: 16px 18px; margin: 0 0 18px; max-width: 760px; background: var(--po-card, transparent); }
+  .pc-card h2 { font-size: 14px; margin: 0 0 10px; }
+  .pc-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+  .pc-form label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--po-muted); }
+  .pc-form input, .pc-form select { font-size: 13px; padding: 8px 10px; border: 1px solid var(--po-line); border-radius: 7px; background: transparent; color: var(--po-ink); }
+  .pc-form input { min-width: 240px; }
+  .pc-error { color: var(--po-warn); font-size: 12px; margin: 8px 0 0; }
+  .pc-new { border-color: var(--po-accent, #6350ca); }
+  .pc-warn { font-size: 12px; margin: 0 0 8px; }
+  .pc-code { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 12px; }
+  .pc-code pre { flex: 1; margin: 0; padding: 10px 12px; border-radius: 7px; background: var(--po-tint); font-size: 12px; white-space: pre-wrap; word-break: break-all; overflow-x: auto; }
+  .pc-code button { width: auto; flex: none; }
+  .pc-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+  .pc-tabs button { width: auto; font-size: 12px; padding: 5px 10px; border-radius: 7px; border: 1px solid var(--po-line); background: transparent; color: var(--po-muted); }
+  .pc-tabs button[aria-pressed="true"] { color: var(--po-ink); border-color: var(--po-ink); }
+  .pc-hint { font-size: 12px; color: var(--po-muted); margin: 0 0 8px; }
+  .pc-state-revoked, .pc-state-expired { color: var(--po-muted); }
 </style>
 </head>
 <body>
@@ -1062,6 +1081,7 @@ const IS_DATA_ADMIN = __IS_DATA_ADMIN__;</script>
       <div class="pm-navlabel">Operations</div>
       <button data-goto="usage"><svg width="15" height="15" viewBox="0 0 24 24"><path d="M4 20V10M11 20V4M18 20v-7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Usage</button>
       <button data-goto="users"__ADMIN_ONLY_HIDDEN__><svg width="15" height="15" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 19c0-3.3 2.7-5.8 6-5.8s6 2.5 6 5.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M15.5 5.3a3.2 3.2 0 0 1 0 6.3M18.3 19c0-2.6-1.6-4.7-3.9-5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Users</button>
+      <button data-goto="connect"><svg width="15" height="15" viewBox="0 0 24 24"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Connect an assistant</button>
       <button data-goto="tools"><svg width="15" height="15" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>How it works</button>
     </nav>
     <div class="po-railcaption">Recent investigations</div>
@@ -1484,6 +1504,37 @@ const IS_DATA_ADMIN = __IS_DATA_ADMIN__;</script>
       <div id="poUsersBody"><p class="corpora-hint">Loading…</p></div>
     </section>
 
+    <section class="po-page" data-page="connect" hidden>
+      <div class="po-eyebrow">Operations / Connect an assistant</div>
+      <div class="pm-pagehead"><div><h1 class="po-title">Use Prism from your editor.</h1><p>Claude Code, VS Code, Cursor or Claude Desktop can look things up in Prism while you work.</p></div></div>
+      <p class="pc-intro">Your assistant calls Prism to find exact spec passages, check whether an RFC is still current, and search drafts and working-group mail. Its own model writes the answer, so these lookups use none of your model credits in Prism. Each assistant needs an access token, which works only for these read-only lookups.</p>
+      <div class="pc-card">
+        <h2>Create a token</h2>
+        <form class="pc-form" id="pcCreateForm">
+          <label>Name<input id="pcName" maxlength="100" placeholder="e.g. work laptop, VS Code" required></label>
+          <label>Expires after<select id="pcLifetime"><option value="30">30 days</option><option value="90" selected>90 days</option><option value="365">1 year</option></select></label>
+          <button type="submit" class="po-primary" style="width:auto">Create token</button>
+        </form>
+        <p class="pc-error" id="pcCreateError" hidden></p>
+      </div>
+      <div class="pc-card pc-new" id="pcNew" hidden>
+        <h2>Your new token</h2>
+        <p class="pc-warn"><strong>Copy it now.</strong> Prism won't show it again. Keep it out of files you share or commit.</p>
+        <div class="pc-code"><pre id="pcToken"></pre><button type="button" class="po-secondary" data-pc-copy="pcToken">Copy</button></div>
+        <h2>Add Prism to your assistant</h2>
+        <div class="pc-tabs" id="pcTabs">
+          <button type="button" data-pc-client="claude-code" aria-pressed="true">Claude Code</button>
+          <button type="button" data-pc-client="vscode" aria-pressed="false">VS Code</button>
+          <button type="button" data-pc-client="cursor" aria-pressed="false">Cursor</button>
+          <button type="button" data-pc-client="desktop" aria-pressed="false">Claude Desktop</button>
+        </div>
+        <p class="pc-hint" id="pcHint"></p>
+        <div class="pc-code"><pre id="pcSnippet"></pre><button type="button" class="po-secondary" data-pc-copy="pcSnippet">Copy</button></div>
+      </div>
+      <div class="po-sectionhead"><h2>Your tokens</h2><small>We email you a week before a token expires</small></div>
+      <div id="pcTokens"><p class="corpora-hint">Loading…</p></div>
+    </section>
+
     <section class="po-page" data-page="tools" hidden>
       <div class="po-eyebrow">Operations / How it works</div>
       <div class="pm-pagehead"><div><h1 class="po-title">Behind every finding,<br>a traceable process.</h1><p>The agent's real tools and the instructions that combine them into an answer.</p></div></div>
@@ -1553,6 +1604,7 @@ const BREADCRUMBS = {
   investigation: 'Investigations', coverage: 'Library / Coverage',
   graph: 'Research / RFC Graph', sources: 'Library / Sources',
   usage: 'Operations / Usage', users: 'Operations / Users', tools: 'Operations / How it works',
+  connect: 'Operations / Connect an assistant',
 };
 // Each of these fetches real data the first time its page is opened, not
 // on initial load -- same lazy-load reasoning as the mockup's own
@@ -1580,6 +1632,7 @@ function go(name) {
     if (name === 'users') loadUsersPage();
     if (name === 'sources') loadSourcesPage();
     if (name === 'graph') loadGraphPage();
+    if (name === 'connect') loadConnectPage();
   }
 }
 document.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => go(b.dataset.goto)));
@@ -5943,6 +5996,119 @@ poSourceAddDialogEl.addEventListener('close', () => {
   document.getElementById('poSourceTopicInput').value = '';
   document.getElementById('poSourceTopicResults').hidden = true;
 });
+
+// -- Connect an assistant: Prism MCP access tokens --------------------------
+const PC_MCP_URL = `${location.origin}${PRISM_PREFIX}/mcp`;
+let pcClient = 'claude-code';
+let pcLastToken = '';
+function pcSnippetFor(client, token) {
+  const t = token || 'YOUR_TOKEN';
+  if (client === 'claude-code') {
+    return {
+      hint: 'Run this in a terminal. It adds Prism for every project on this computer.',
+      text: `claude mcp add --transport http --scope user prism ${PC_MCP_URL} --header "Authorization: Bearer ${t}"`,
+    };
+  }
+  if (client === 'vscode') {
+    return {
+      hint: 'In VS Code, run "MCP: Open User Configuration" and add this. Use your user configuration, not .vscode/mcp.json in a project you commit.',
+      text: JSON.stringify({ servers: { prism: { type: 'http', url: PC_MCP_URL, headers: { Authorization: `Bearer ${t}` } } } }, null, 2),
+    };
+  }
+  if (client === 'cursor') {
+    return {
+      hint: 'Add this to ~/.cursor/mcp.json (your home folder, not the project).',
+      text: JSON.stringify({ mcpServers: { prism: { url: PC_MCP_URL, headers: { Authorization: `Bearer ${t}` } } } }, null, 2),
+    };
+  }
+  return {
+    hint: 'In Claude Desktop, open Settings > Developer > Edit Config and add this. It needs Node.js installed.',
+    text: JSON.stringify({ mcpServers: { prism: { command: 'npx', args: ['-y', 'mcp-remote', PC_MCP_URL, '--header', `Authorization: Bearer ${t}`] } } }, null, 2),
+  };
+}
+function pcRenderSnippet() {
+  const snip = pcSnippetFor(pcClient, pcLastToken);
+  document.getElementById('pcHint').textContent = snip.hint;
+  document.getElementById('pcSnippet').textContent = snip.text;
+  document.querySelectorAll('[data-pc-client]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.pcClient === pcClient)));
+}
+function pcFormatDate(iso) {
+  return iso ? new Date(iso + (iso.endsWith('Z') ? '' : 'Z')).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '&mdash;';
+}
+function pcLoadTokens() {
+  const bodyEl = document.getElementById('pcTokens');
+  fetch(`${PRISM_PREFIX}/api/tokens`).then((r) => r.json()).then((data) => {
+    if (data.error) throw new Error(data.error);
+    const tokens = data.tokens || [];
+    if (!tokens.length) {
+      bodyEl.innerHTML = '<p class="corpora-hint">No tokens yet.</p>';
+      return;
+    }
+    const stateLabel = { active: 'Active', expired: 'Expired', revoked: 'Revoked' };
+    bodyEl.innerHTML = `<div class="pm-tablewrap"><table class="pm-table"><thead><tr><th>Name</th><th>Token</th><th>Created</th><th>Expires</th><th>Last used</th><th>State</th><th></th></tr></thead><tbody>${tokens.map((t) => `
+      <tr class="pc-state-${escapeHtml(t.state)}">
+        <td>${escapeHtml(t.name)}</td>
+        <td><code>prism_pat_…${escapeHtml(t.last_four)}</code></td>
+        <td>${pcFormatDate(t.created_at)}</td>
+        <td>${pcFormatDate(t.expires_at)}</td>
+        <td>${t.last_used_at ? pcFormatDate(t.last_used_at) : 'Never'}</td>
+        <td>${stateLabel[t.state] || escapeHtml(t.state)}</td>
+        <td>${t.state === 'active' ? `<button type="button" class="po-danger" data-pc-revoke="${escapeHtml(t.id)}" data-pc-name="${escapeHtml(t.name)}">Revoke</button>` : ''}</td>
+      </tr>`).join('')}</tbody></table></div>`;
+  }).catch((err) => {
+    bodyEl.innerHTML = `<p class="corpora-hint">Couldn't load your tokens: ${escapeHtml(err.message)}</p>`;
+  });
+}
+function loadConnectPage() {
+  pcRenderSnippet();
+  pcLoadTokens();
+}
+document.getElementById('pcCreateForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const errEl = document.getElementById('pcCreateError');
+  errEl.hidden = true;
+  fetch(`${PRISM_PREFIX}/api/tokens`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: document.getElementById('pcName').value, lifetime_days: Number(document.getElementById('pcLifetime').value) }),
+  }).then((r) => r.json().then((data) => ({ ok: r.ok, data }))).then(({ ok, data }) => {
+    if (!ok) throw new Error(data.error || 'Could not create the token.');
+    pcLastToken = data.token;
+    document.getElementById('pcToken').textContent = data.token;
+    document.getElementById('pcNew').hidden = false;
+    document.getElementById('pcName').value = '';
+    pcRenderSnippet();
+    pcLoadTokens();
+  }).catch((err) => {
+    errEl.textContent = err.message;
+    errEl.hidden = false;
+  });
+});
+document.getElementById('pcTabs').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pc-client]');
+  if (!b) return;
+  pcClient = b.dataset.pcClient;
+  pcRenderSnippet();
+});
+document.querySelector('[data-page="connect"]').addEventListener('click', (e) => {
+  const copy = e.target.closest('[data-pc-copy]');
+  if (copy) {
+    navigator.clipboard.writeText(document.getElementById(copy.dataset.pcCopy).textContent).then(() => {
+      copy.textContent = 'Copied';
+      setTimeout(() => { copy.textContent = 'Copy'; }, 1500);
+    });
+    return;
+  }
+  const revoke = e.target.closest('[data-pc-revoke]');
+  if (revoke) {
+    revoke.disabled = true;
+    revoke.textContent = 'Revoking…';
+    fetch(`${PRISM_PREFIX}/api/tokens/${encodeURIComponent(revoke.dataset.pcRevoke)}`, { method: 'DELETE' })
+      .then((r) => r.json())
+      .then(() => pcLoadTokens());
+  }
+});
+if (location.hash === '#connect') go('connect');
 </script>
 </body>
 </html>

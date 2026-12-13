@@ -76,6 +76,9 @@ _ACTIVE_CANCEL_EVENTS: dict[str, threading.Event] = {}
 # now that this route requires real login. 20/hour is a starting guess for a
 # small-team internal tool, not a measured number.
 _RESEARCH_RATE_LIMITER = RateLimiter(prefix="prism_research", max_attempts=20, time_window=3600)
+# MCP tool calls are cheap lookups (no model), but one investigation in an
+# assistant can make 10 to 30 of them, so the hourly allowance is generous.
+_MCP_RATE_LIMITER = RateLimiter(prefix="prism_mcp", max_attempts=600, time_window=3600)
 
 # Purely a visual grouping -- unlike the old uniform "custom" badge, this
 # actually varies per tool. Descriptions themselves come from
@@ -676,6 +679,28 @@ def _is_data_admin_route(path: str) -> bool:
     return path in _DATA_ADMIN_ONLY_EXACT_PATHS or path.startswith(_DATA_ADMIN_ONLY_PREFIXES)
 
 
+def _bearer_token(auth_header: str | None) -> str:
+    """The credential in an `Authorization: Bearer ...` header, or ''."""
+    if not auth_header or auth_header[:7].lower() != "bearer ":
+        return ""
+    return auth_header[7:].strip()
+
+
+def _token_route(path: str, bearer: str) -> str:
+    """How the login gate treats a request, by path and bearer credential.
+
+    "mcp": the MCP endpoint, which takes a Prism access token and nothing
+    else (never the login cookie). "token-elsewhere": a Prism access token
+    sent anywhere else, refused, since a token only opens the MCP tools.
+    "console": everything else, authenticated by the console login.
+    """
+    if path == "/mcp":
+        return "mcp"
+    if bearer.startswith("prism_pat_"):
+        return "token-elsewhere"
+    return "console"
+
+
 def _is_data_admin(account) -> bool:
     """Whether `account` is a genuine member of the tenant that owns the
     real IETF datasets -- NOT the account's own personal tenant, which
@@ -721,7 +746,7 @@ def _tenant_has_custom_credential(tenant_id: str, provider: str) -> bool:
 
 
 def main() -> None:
-    from flask import g, jsonify, make_response, redirect, request
+    from flask import Response, g, jsonify, make_response, redirect, request
 
     _, app = create_app()
 
@@ -738,6 +763,27 @@ def main() -> None:
         # deliberate exception.
         if path in ("/login", "/login-hero.jpg", "/favicon.svg", "/prism-logo-email.svg", "/api/signup"):
             return None
+        # The MCP endpoint takes a Prism access token and nothing else: an
+        # assistant has no login cookie, and refusing the cookie here keeps a
+        # web page in the user's browser from calling it on their behalf.
+        # A token, in turn, opens nothing but this endpoint.
+        bearer = _bearer_token(request.headers.get("Authorization"))
+        route = _token_route(path, bearer)
+        if route == "mcp":
+            from services.prism_access_token_service import PrismAccessTokenService
+
+            token_account = PrismAccessTokenService.authenticate(bearer)
+            if token_account is None:
+                response = jsonify(
+                    {"error": "A valid Prism access token is required. Create one in Prism under Connect an assistant."}
+                )
+                response.status_code = 401
+                response.headers["WWW-Authenticate"] = 'Bearer realm="Prism"'
+                return response
+            g.account = token_account
+            return None
+        if route == "token-elsewhere":
+            return jsonify({"error": "Prism access tokens only work with the MCP endpoint."}), 403
         account = _authenticate_console_request(request)
         if account is None:
             if path == "/":
@@ -1926,6 +1972,69 @@ def main() -> None:
 
         return _sse_stream(app, work)
 
+    @app.route(f"{_URL_PREFIX}/mcp", methods=["POST"])
+    def mcp_endpoint():
+        """Prism's MCP server (Streamable HTTP, stateless, JSON responses).
+        The login gate above has already resolved g.account from the
+        request's access token; see prism_mcp.py for the tools."""
+        from scripts.agentic_rag.prism_mcp import handle_message
+
+        account = g.account
+
+        def rate_limited() -> bool:
+            if _MCP_RATE_LIMITER.is_rate_limited(account.id):
+                return True
+            _MCP_RATE_LIMITER.increment_rate_limit(account.id)
+            return False
+
+        status, payload = handle_message(
+            request.get_json(silent=True), account, request.headers.get("MCP-Protocol-Version"), rate_limited
+        )
+        if payload is None:
+            return Response(status=status)
+        response = jsonify(payload)
+        response.status_code = status
+        return response
+
+    @app.route(f"{_URL_PREFIX}/mcp", methods=["GET", "DELETE"])
+    def mcp_endpoint_other_methods():
+        # Stateless server: no server-to-client stream and no session to end.
+        return Response(status=405, headers={"Allow": "POST"})
+
+    @app.route(f"{_URL_PREFIX}/api/tokens", methods=["GET"])
+    def api_tokens_list():
+        from services.prism_access_token_service import PrismAccessTokenService
+
+        return jsonify({"tokens": PrismAccessTokenService.list_for_account(g.account.id)})
+
+    @app.route(f"{_URL_PREFIX}/api/tokens", methods=["POST"])
+    def api_tokens_create():
+        """Create a token; the response is the only time it is shown. JSON
+        only, so another site can't submit this from a plain form."""
+        from services.prism_access_token_service import (
+            DEFAULT_LIFETIME_DAYS,
+            PrismAccessTokenService,
+            TokenError,
+        )
+
+        if not request.is_json:
+            return jsonify({"error": "Send JSON."}), 415
+        body = request.get_json(silent=True) or {}
+        try:
+            lifetime = int(body.get("lifetime_days") or DEFAULT_LIFETIME_DAYS)
+            created = PrismAccessTokenService.create(g.account.id, body.get("name") or "", lifetime)
+        except (TokenError, TypeError, ValueError) as exc:
+            return jsonify({"error": str(exc)}), 400
+        return jsonify({"token": created.token, **created.record}), 201
+
+    @app.route(f"{_URL_PREFIX}/api/tokens/<token_id>", methods=["DELETE"])
+    def api_tokens_revoke(token_id):
+        from services.prism_access_token_service import PrismAccessTokenService
+
+        if not PrismAccessTokenService.revoke(g.account.id, token_id):
+            return jsonify({"error": "Token not found."}), 404
+        return jsonify({"result": "success"})
+
     @app.route(f"{_URL_PREFIX}/atlas/<name>", methods=["GET"])
     def atlas_asset(name):
         """The RFC map's script and data (see _ATLAS_ASSETS). Behind login
@@ -2331,6 +2440,12 @@ def main() -> None:
 
         target.status = AccountStatus.BANNED if new_status == "banned" else AccountStatus.ACTIVE
         db.session.commit()
+        if target.status == AccountStatus.BANNED:
+            # A banned account's assistants lose access too, and stay locked
+            # out if the account is later reinstated: new tokens are needed.
+            from services.prism_access_token_service import PrismAccessTokenService
+
+            PrismAccessTokenService.revoke_all_for_account(target.id)
         return jsonify({"result": "success", "id": target.id, "status": target.status})
 
     @app.route(f"{_URL_PREFIX}/api/admin/users/<account_id>/revoke-shares", methods=["POST"])
