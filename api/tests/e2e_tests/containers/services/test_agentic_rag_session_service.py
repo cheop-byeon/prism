@@ -1,7 +1,7 @@
 """Integration tests for services/agentic_rag_session_service.py's
 get_owned_tenant_id -- the tenant-resolution primitive Prism's
-bring-your-own-key feature depends on (ask_decision_agent.ask()'s
-model_tenant_id): resolving the wrong tenant here would mean either
+own-model-only rule depends on (get_own_model_instance's
+workspace lookup): resolving the wrong tenant here would mean either
 silently using someone else's credentials or never finding a real,
 already-configured one, so it's tested against real Account/Tenant/
 TenantAccountJoin rows rather than trusted on inspection alone.

@@ -88,6 +88,71 @@ def get_owned_tenant_id(account: Account) -> str | None:
     return join.tenant_id if join else None
 
 
+class OwnModelRequiredError(Exception):
+    """An account asked Prism to run a model, but has no model of its own.
+
+    Prism never runs a model on another account's credentials -- not the
+    data workspace's, not an invited workspace's -- so this is raised
+    instead of falling back. The message is shown to the user as-is.
+    """
+
+    def __init__(self, detail: str = ""):
+        message = (
+            "Prism needs your own model to run this. In Settings > Model Provider, add your own API key "
+            "(for example OpenRouter) or your institution's model access (for example UiO GPT). "
+            "Prism never uses another account's keys."
+        )
+        super().__init__(f"{message} ({detail})" if detail else message)
+
+
+def get_own_model_instance(account_id: str | None, model_provider: str | None = None, model_name: str | None = None):
+    """The ModelInstance for a Prism model call made on behalf of
+    `account_id`, resolved ONLY against the workspace that account owns
+    and ONLY with credentials saved in that workspace.
+
+    - No owned workspace -> OwnModelRequiredError (never the data tenant).
+    - No provider given -> that workspace's own default LLM; none set ->
+      OwnModelRequiredError.
+    - require_custom_credentials=True: the workspace's own saved key, never
+      a hosted/system credential, and no fallback when it is missing.
+
+    Every web-facing model call in Prism goes through here; callers must
+    not build a ModelManager for any other tenant on a user's behalf.
+    """
+    from core.errors.error import ProviderTokenNotInitError
+    from core.model_manager import ModelManager
+    from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
+    from graphon.model_runtime.entities.model_entities import ModelType
+
+    if not account_id:
+        raise OwnModelRequiredError("no account")
+    account = db.session.get(Account, account_id)
+    tenant_id = get_owned_tenant_id(account) if account is not None else None
+    if not tenant_id:
+        raise OwnModelRequiredError("no workspace of your own")
+
+    provider = model_provider or ""
+    model = model_name or ""
+    if not provider or not model:
+        default = create_plugin_provider_manager(tenant_id=tenant_id).get_default_model(
+            tenant_id=tenant_id, model_type=ModelType.LLM
+        )
+        if default is None:
+            raise OwnModelRequiredError("no default model set")
+        provider, model = default.provider.provider, default.model
+
+    try:
+        return ModelManager.for_tenant(tenant_id=tenant_id).get_model_instance(
+            tenant_id=tenant_id,
+            provider=provider,
+            model_type=ModelType.LLM,
+            model=model,
+            require_custom_credentials=True,
+        )
+    except ProviderTokenNotInitError as exc:
+        raise OwnModelRequiredError(f"no key saved for {provider}") from exc
+
+
 def get_data_tenant_id() -> str:
     """The tenant holding the real IETF datasets: the one Dify's own
     /install setup created, behind INIT_PASSWORD. Its members are Prism's
@@ -596,12 +661,16 @@ class AgenticRagSessionService:
         if is_first_turn and conversation is not None:
             # Reuses Dify's own conversation-naming LLM call -- the same one
             # a real chat app gets -- instead of hand-rolling a second title
-            # generator now that this is a real Conversation row.
-            tenant_id = get_data_tenant_id()
-            with contextlib.suppress(Exception):
-                conversations.auto_generate_name(
-                    session=db.session(), app_model=_prism_app(tenant_id), conversation=conversation
-                )
+            # generator now that this is a real Conversation row. Runs on
+            # the asking account's OWN workspace default model, never the
+            # data workspace's: with no workspace of its own, the session
+            # simply keeps its first-line title.
+            tenant_id = get_owned_tenant_id(account)
+            if tenant_id:
+                with contextlib.suppress(Exception):
+                    conversations.auto_generate_name(
+                        session=db.session(), app_model=_prism_app(tenant_id), conversation=conversation
+                    )
 
         return message.id
 

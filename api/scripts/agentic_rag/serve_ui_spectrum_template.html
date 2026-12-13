@@ -1714,6 +1714,12 @@ fetch(`${PRISM_PREFIX}/api/models`).then((r) => r.json()).then((data) => {
     opt.textContent = group.label;
     poProviderEl.appendChild(opt);
   }
+  // Prism only ever runs on the account's own model (no shared key), so
+  // with none configured say where to add one instead of "(default)".
+  if (!Object.keys(poModelsByProvider).length) {
+    poProviderEl.options[0].textContent = 'No model yet: add yours in Settings';
+    poModelEl.options[0].textContent = '(none)';
+  }
 }).catch(() => {});
 
 // -- Draft pickers (Investigations' own + Decision history's separate
