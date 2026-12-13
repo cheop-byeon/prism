@@ -270,3 +270,40 @@ class TestSectionHeadings:
         ]
         doc = {"id": "RFC 8200", "kind": "rfc", "title": "IPv6", "url": "u", "sections": sections, "boost": 1.0}
         assert [p["section"] for p in prism_mcp._rank_passages("minimum MTU 1280", [doc], 5)] == ["5"]
+
+
+class TestBaseSpecExpansion:
+    """Narrow extensions match the query's words; the base spec they update
+    usually holds the requirement."""
+
+    def test_the_spec_an_extension_updates_is_searched_too(self):
+        from services.rfc_atlas_data import get_atlas
+
+        # RFC 9687 (Send Hold Timer) updates RFC 4271 (BGP-4).
+        assert prism_mcp._with_base_specs(["RFC9687"], get_atlas()) == ["RFC9687", "RFC4271"]
+
+    def test_obsolete_specs_are_not_added(self):
+        from services.rfc_atlas_data import get_atlas
+
+        # RFC 2817 updates only RFC 2616, which RFC 9110-9112 replaced.
+        assert prism_mcp._with_base_specs(["RFC2817"], get_atlas()) == ["RFC2817"]
+
+    def test_the_list_is_capped(self):
+        from services.rfc_atlas_data import get_atlas
+
+        candidates = ["RFC9687", "RFC8538", "RFC9110", "RFC9000", "RFC8446"]
+        assert len(prism_mcp._with_base_specs(candidates, get_atlas(), cap=6)) == 6
+
+    def test_unsearched_indexes_drop_out_of_the_fusion(self):
+        from services.rfc_corpus_index_service import RfcCorpusIndexService as R
+
+        def bm25(_query, scope="title_abstract", **_kwargs):
+            if scope == "title_abstract":
+                return {"results": [{"rfc": "RFC1"}, {"rfc": "RFC2"}]}
+            return {"error": "not built"}
+
+        with (
+            patch.object(R, "search_bm25", side_effect=bm25),
+            patch.object(R, "search_semantic", return_value={"error": "not built"}),
+        ):
+            assert prism_mcp._fused_rfc_candidates("x", top_k=5) == ["RFC1", "RFC2"]

@@ -96,13 +96,16 @@ def _rfc_num(rfc_id: str) -> int:
 
 
 def _fused_rfc_candidates(query: str, top_k: int) -> list[str]:
-    """RFC ids for a query: BM25 and semantic rankings fused by reciprocal
-    rank; semantic is skipped when its index isn't built."""
+    """RFC ids for a query: BM25 over titles and abstracts, BM25 over the
+    full text, and semantic search, fused by reciprocal rank. The full-text
+    and semantic indexes are optional builds; a search whose index isn't
+    built returns no results and simply drops out of the fusion."""
     from services.rfc_corpus_index_service import RfcCorpusIndexService
 
     scores: dict[str, float] = {}
     for search in (
         lambda: RfcCorpusIndexService.search_bm25(query, top_k=top_k * 2),
+        lambda: RfcCorpusIndexService.search_bm25(query, scope="full_text", top_k=top_k * 2),
         lambda: RfcCorpusIndexService.search_semantic(query, top_k=top_k * 2),
     ):
         try:
@@ -113,6 +116,28 @@ def _fused_rfc_candidates(query: str, top_k: int) -> list[str]:
         for rank, hit in enumerate(data.get("results") or []):
             scores[hit["rfc"]] = scores.get(hit["rfc"], 0.0) + 1.0 / (60 + rank)
     return sorted(scores, key=lambda rid: scores[rid], reverse=True)[:top_k]
+
+
+def _with_base_specs(candidates: list[str], atlas, cap: int = 9) -> list[str]:
+    """Add the specs the candidates update.
+
+    The search indexes rank by title and abstract, where a narrow extension
+    ("Send Hold Timer", RFC 9687) names the topic and the base spec it
+    updates (BGP-4, RFC 4271) often doesn't, yet the requirement usually
+    lives in the base spec. Each candidate's "updates" links, from the
+    rfc-atlas data, bring that spec in; a spec several candidates update
+    comes first. Obsolete targets are skipped: their replacement is what an
+    implementer follows, and it is found on its own merits.
+    """
+    counts: dict[str, int] = {}
+    for rid in candidates:
+        status = atlas.status(rid)
+        for target in (status or {}).get("updates") or []:
+            meta = atlas.doc(target)
+            if meta is not None and not meta.obsolete and target not in candidates:
+                counts[target] = counts.get(target, 0) + 1
+    extra = sorted(counts, key=lambda r: -counts[r])
+    return (candidates + extra)[:cap]
 
 
 def _rfc_sections(rfc_id: str) -> list[dict] | None:
@@ -235,7 +260,7 @@ def find_requirement(args: dict, account) -> dict:
                 raise ToolInputError(f"{rfc_arg!r} isn't a known RFC number.")
             candidates = [rid]
         else:
-            candidates = _fused_rfc_candidates(topic, top_k=4)
+            candidates = _with_base_specs(_fused_rfc_candidates(topic, top_k=5), atlas)
         for rid in candidates:
             sections = _rfc_sections(rid)
             meta = atlas.doc(rid)
