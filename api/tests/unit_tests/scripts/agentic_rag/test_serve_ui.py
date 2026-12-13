@@ -70,6 +70,16 @@ class TestRenderSpectrumPageAdminOnlyChrome:
         assert "__IS_DATA_ADMIN__" not in html
 
 
+class TestRenderSpectrumPageMobileDrawer:
+    def test_menu_button_controls_the_rail_drawer(self):
+        html = _render_spectrum_page(SimpleNamespace(email="reader@example.org"), is_data_admin=False)
+
+        assert '<aside class="po-rail" id="poRail">' in html
+        assert 'id="poMenuBtn" aria-label="Open menu" aria-controls="poRail" aria-expanded="false"' in html
+        assert 'id="poRailBackdrop"' in html
+        assert "@media (max-width: 860px)" in html
+
+
 class TestIsDataAdminRoute:
     def test_observability_is_the_only_admin_only_route(self):
         # Every other former admin-only action (mail-sync, draft-download,
