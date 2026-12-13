@@ -980,9 +980,7 @@ def _suggest_passage_questions(
     section_title: str,
     draft_name: str,
     rfc_number: str | None,
-    tenant_id: str,
-    model_provider: str,
-    model_name: str,
+    model_instance,
 ) -> list[str]:
     """One short LLM call: 4 content-grounded candidate follow-up questions
     about the EXACT passage a Document viewer click selected, for Findings'
@@ -1000,9 +998,7 @@ def _suggest_passage_questions(
     a quiet no-op for the caller, same conservative-by-design rule
     _judge_lane_discussion follows for discussion-matching.
     """
-    from core.model_manager import ModelManager
     from graphon.model_runtime.entities import SystemPromptMessage, UserPromptMessage
-    from graphon.model_runtime.entities.model_entities import ModelType
 
     user_prompt = (
         f"Document: {draft_name}{f' (published as RFC {rfc_number})' if rfc_number else ''}\n"
@@ -1010,9 +1006,6 @@ def _suggest_passage_questions(
         f"Selected passage:\n{selected_text[:1500]}"
     )
     try:
-        model_instance = ModelManager.for_tenant(tenant_id=tenant_id).get_model_instance(
-            tenant_id=tenant_id, provider=model_provider, model_type=ModelType.LLM, model=model_name
-        )
         result = _invoke_llm_with_retry(
             model_instance,
             prompt_messages=[
@@ -1057,9 +1050,7 @@ _LANE_DISCUSSION_INSTRUCTION = (
 def _judge_lane_discussion(
     lane: dict,
     resolve_links_fn,
-    tenant_id: str,
-    model_provider: str,
-    model_name: str,
+    model_instance,
     on_event=None,
 ) -> None:
     """Mutate lane['edges'] in place, setting has_discussion/discussion per
@@ -1082,9 +1073,7 @@ def _judge_lane_discussion(
     needs that fallback (see _resolve_discussion_links_local), so this is a
     callback rather than a hardcoded dataset lookup.
     """
-    from core.model_manager import ModelManager
     from graphon.model_runtime.entities import SystemPromptMessage, UserPromptMessage
-    from graphon.model_runtime.entities.model_entities import ModelType
 
     for edge in lane["edges"]:
         edge["has_discussion"] = False
@@ -1104,9 +1093,6 @@ def _judge_lane_discussion(
             prompt_lines.append(f"--- candidate {j} ---\n{cand['text'][:600]}")
         prompt_lines.append("")
 
-    model_instance = ModelManager.for_tenant(tenant_id=tenant_id).get_model_instance(
-        tenant_id=tenant_id, provider=model_provider, model_type=ModelType.LLM, model=model_name
-    )
     if on_event:
         title_suffix = f" ({lane['title']})" if lane["title"] else ""
         on_event({"stage": "thinking", "message": f"Thinking about §{lane['section']}{title_suffix}…"})
@@ -1278,6 +1264,32 @@ def _build_evolution_lane(section_matches: list[dict], draft_name: str, find_can
         edge["_candidates"] = find_candidates(node_list[i + 1]["text"])
 
     return {"section": section_matches[0]["section"], "title": title, "nodes": node_list, "edges": display_edges}
+
+
+def _model_instance_for(viewer_account_id: str | None, internal_tenant_id: str, model_provider: str, model_name: str):
+    """The model a Prism call runs on.
+
+    With a viewer_account_id -- every call that starts from the web page --
+    it is that account's OWN model and key (get_own_model_instance), or
+    OwnModelRequiredError. internal_tenant_id is then ignored entirely:
+    a dataset's or the data workspace's credentials are never used on
+    someone's behalf.
+
+    Without one, the caller is an operator script run inside the API
+    container (eval batteries, CLI), so internal_tenant_id's own model is
+    used -- the operator's own key, by someone who already has server access.
+    """
+    if viewer_account_id:
+        from services.agentic_rag_session_service import get_own_model_instance
+
+        return get_own_model_instance(viewer_account_id, model_provider, model_name)
+
+    from core.model_manager import ModelManager
+    from graphon.model_runtime.entities.model_entities import ModelType
+
+    return ModelManager.for_tenant(tenant_id=internal_tenant_id).get_model_instance(
+        tenant_id=internal_tenant_id, provider=model_provider, model_type=ModelType.LLM, model=model_name
+    )
 
 
 def _resolve_fallback_tenant_id(viewer_account_id: str | None) -> str:
@@ -1547,8 +1559,10 @@ def trace_paragraph_lineage(
         lane = _build_evolution_lane(
             raw_matches, draft_name, lambda t: _find_local_discussion_candidates(draft_name, t)
         )
-        tenant_id = _resolve_fallback_tenant_id(viewer_account_id)
-        _judge_lane_discussion(lane, _resolve_discussion_links_local, tenant_id, model_provider, model_name, on_event=on_event)
+        model_instance = _model_instance_for(
+            viewer_account_id, _resolve_fallback_tenant_id(viewer_account_id), model_provider, model_name
+        )
+        _judge_lane_discussion(lane, _resolve_discussion_links_local, model_instance, on_event=on_event)
         for edge in lane["edges"]:
             edge.pop("_candidates", None)
             edge.setdefault("has_discussion", False)
@@ -1563,9 +1577,9 @@ def trace_paragraph_lineage(
         section_title,
         draft_name,
         rfc_number,
-        _resolve_fallback_tenant_id(viewer_account_id),
-        model_provider,
-        model_name,
+        _model_instance_for(
+            viewer_account_id, _resolve_fallback_tenant_id(viewer_account_id), model_provider, model_name
+        ),
     )
 
     return {
@@ -1671,11 +1685,11 @@ def _local_decision_thread(
             )
         )
 
-    tenant_id = _resolve_fallback_tenant_id(viewer_account_id)
+    model_instance = _model_instance_for(
+        viewer_account_id, _resolve_fallback_tenant_id(viewer_account_id), model_provider, model_name
+    )
     for lane in lanes:
-        _judge_lane_discussion(
-            lane, _resolve_discussion_links_local, tenant_id, model_provider, model_name, on_event=on_event
-        )
+        _judge_lane_discussion(lane, _resolve_discussion_links_local, model_instance, on_event=on_event)
     for lane in lanes:
         for edge in lane["edges"]:
             edge.pop("_candidates", None)
@@ -1893,13 +1907,14 @@ def decision_thread(
         )
 
     if mailarchive_dataset:
+        model_instance = _model_instance_for(
+            viewer_account_id, mailarchive_dataset.tenant_id, model_provider, model_name
+        )
         for lane in lanes:
             _judge_lane_discussion(
                 lane,
                 lambda winner: _resolve_discussion_links(mailarchive_dataset, winner),
-                mailarchive_dataset.tenant_id,
-                model_provider,
-                model_name,
+                model_instance,
                 on_event=on_event,
             )
     for lane in lanes:
@@ -3194,7 +3209,6 @@ def ask(
     history: list[dict] | None = None,
     usage: list[dict] | None = None,
     cancel_event=None,
-    model_tenant_id: str | None = None,
     claim_labels: dict[int, str] | None = None,
     evidence: list[dict] | None = None,
     viewer_account_id: str | None = None,
@@ -3255,16 +3269,10 @@ def ask(
     the same tool calls after the fact for the collapsible inspector;
     on_event is for showing it as it happens.
 
-    model_tenant_id: resolve the model against THIS tenant's own Dify
-    Settings/Model Provider configuration instead of the dataset-derived
-    tenant above -- a caller's bring-your-own-key path: every Prism
-    account that self-registered owns exactly one real Dify tenant (see
-    services.agentic_rag_session_service.get_owned_tenant_id), and if
-    they've configured a provider credential there themselves (via Dify's
-    own real, already-built Settings/Model Provider infrastructure --
-    nothing bespoke), that's what gets used, billed to their own key.
-    None (the default, every existing caller) leaves model resolution
-    exactly as before, against the dataset's own tenant.
+    viewer_account_id: the account asking. When given (every web request),
+    the model runs ONLY on that account's own workspace and its own saved
+    key -- OwnModelRequiredError if it has none, never the dataset
+    workspace's key. See _model_instance_for.
 
     claim_labels: optional out-param dict (same pattern as `trace`/`usage`)
     -- populated with {citation_number: "stated"|"inferred"|"unresolved"},
@@ -3288,14 +3296,12 @@ def ask(
     not the same list as everything ask() retrieved overall. None (the
     default) skips this entirely; every existing caller is unaffected.
     """
-    from core.model_manager import ModelManager
     from graphon.model_runtime.entities import (
         AssistantPromptMessage,
         SystemPromptMessage,
         ToolPromptMessage,
         UserPromptMessage,
     )
-    from graphon.model_runtime.entities.model_entities import ModelType
     from extensions.ext_database import db
     from models.dataset import Dataset
 
@@ -3507,19 +3513,9 @@ def ask(
         UserPromptMessage(content=f"{query}{hint_suffix}"),
     ]
 
-    # model_tenant_id (an account's own owned tenant, when they have BYOK
-    # credentials configured there for model_provider) takes priority over
-    # the dataset-derived tenant_id above -- ModelManager needs no special
-    # handling for this at all, since it resolves whatever that tenant
-    # itself has configured via Dify's own real Settings/Model Provider
-    # storage. None (every existing caller) leaves this exactly as before.
-    llm_tenant_id = model_tenant_id or tenant_id
-    model_instance = ModelManager.for_tenant(tenant_id=llm_tenant_id).get_model_instance(
-        tenant_id=llm_tenant_id,
-        provider=model_provider,
-        model_type=ModelType.LLM,
-        model=model_name,
-    )
+    # A web request always has viewer_account_id: the model is then that
+    # account's own, never the dataset's tenant (see _model_instance_for).
+    model_instance = _model_instance_for(viewer_account_id, tenant_id, model_provider, model_name)
 
     mailarchive_called = False
     mailarchive_forced = False
