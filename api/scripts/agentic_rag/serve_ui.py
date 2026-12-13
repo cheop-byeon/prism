@@ -36,6 +36,8 @@ Then open http://localhost:8765/ (or whatever port is mapped).
 
 # ruff: noqa: T201 -- stdout output is the point of a CLI tool
 
+import gzip
+import hashlib
 import os
 import re
 import sys
@@ -469,6 +471,48 @@ def _render_index_page(account) -> str:
     )
 
 
+# The RFC Graph page's map and lineage views, vendored from rfc-atlas by
+# dev/sync-rfc-atlas (see rfc_atlas/SOURCE.md). Held gzipped in memory and
+# sent as-is to browsers that accept gzip, since nginx doesn't compress here.
+# _ATLAS_VERSION is a content hash put in the asset URLs, so browsers can
+# cache them indefinitely and still pick up a new sync straight away.
+_ATLAS_DIR = Path(__file__).parent / "rfc_atlas"
+
+
+def _load_atlas_assets(atlas_dir: Path) -> tuple[dict[str, tuple[bytes, str]], str]:
+    script_path = atlas_dir / "atlas-embed.js"
+    data_path = atlas_dir / "atlas-data.json.gz"
+    if not (script_path.is_file() and data_path.is_file()):
+        return {}, "missing"
+    script = script_path.read_bytes()
+    data_gz = data_path.read_bytes()
+    assets = {
+        "atlas-embed.js": (gzip.compress(script, mtime=0), "text/javascript; charset=utf-8"),
+        "atlas-data.json": (data_gz, "application/json"),
+    }
+    version = hashlib.sha256(script + data_gz).hexdigest()[:12]
+    return assets, version
+
+
+_ATLAS_ASSETS, _ATLAS_VERSION = _load_atlas_assets(_ATLAS_DIR)
+
+
+def _atlas_asset_response(name: str, accept_encoding: str) -> tuple[bytes, int, dict[str, str]]:
+    asset = _ATLAS_ASSETS.get(name)
+    if asset is None:
+        return b"Not found", 404, {"Content-Type": "text/plain; charset=utf-8"}
+    body, content_type = asset
+    headers = {
+        "Content-Type": content_type,
+        "Cache-Control": "private, max-age=31536000, immutable",
+        "Vary": "Accept-Encoding",
+    }
+    if "gzip" in accept_encoding.lower():
+        headers["Content-Encoding"] = "gzip"
+        return body, 200, headers
+    return gzip.decompress(body), 200, headers
+
+
 def _render_spectrum_page(account, is_data_admin: bool) -> str:
     """Same placeholder-fill as _render_index_page, against
     _SPECTRUM_PAGE_HTML instead -- kept as a separate function (not a
@@ -494,6 +538,7 @@ def _render_spectrum_page(account, is_data_admin: bool) -> str:
         .replace("__PRISM_URL_PREFIX__", _URL_PREFIX)
         .replace("__ADMIN_ONLY_HIDDEN__", "" if is_data_admin else " hidden")
         .replace("__IS_DATA_ADMIN__", "true" if is_data_admin else "false")
+        .replace("__ATLAS_VERSION__", _ATLAS_VERSION)
     )
 
 
@@ -545,8 +590,14 @@ def _sse_stream(app, work_fn):
                 result = work_fn(on_event)
             events.put(("result", result))
         except (SystemExit, Exception) as exc:
-            traceback.print_exc()
-            events.put(("error", f"{type(exc).__name__}: {exc}"))
+            from services.agentic_rag_session_service import OwnModelRequiredError
+
+            if isinstance(exc, OwnModelRequiredError):
+                # An expected, user-fixable state, not a crash: just say what to do.
+                events.put(("error", str(exc)))
+            else:
+                traceback.print_exc()
+                events.put(("error", f"{type(exc).__name__}: {exc}"))
         finally:
             events.put((done, None))
 
@@ -639,7 +690,7 @@ def _is_data_admin(account) -> bool:
     in the DB) is unrelated to this check and to data-admin status either
     way; a personal tenant only ever comes into play as an opt-in
     bring-your-own-key override for model resolution specifically (see
-    get_owned_tenant_id/_tenant_has_custom_credential), never for dataset
+    get_owned_tenant_id/get_own_model_instance), never for dataset
     access. Self-service sign-ups are never added as members of the real
     workspace, so this check excludes them by construction -- only
     accounts someone deliberately invited to it pass.
@@ -658,21 +709,6 @@ def _is_data_admin(account) -> bool:
         .first()
         is not None
     )
-
-
-def _tenant_has_custom_credential(tenant_id: str, provider: str) -> bool:
-    """Whether this tenant has its own real Dify Settings/Model Provider
-    credential saved for `provider` -- the signal that decides whether a
-    Prism request should resolve the model against this tenant (an
-    account's own personal workspace, for bring-your-own-key) instead of
-    the dataset's own tenant. True only once ModelProviderService's own
-    create_provider_credential has actually validated and stored one;
-    never a claim this session invents on its own.
-    """
-    from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
-
-    configuration = create_plugin_provider_manager(tenant_id=tenant_id).get_configurations(tenant_id).get(provider)
-    return configuration is not None and configuration.is_custom_configuration_available()
 
 
 _PUBLIC_PATHS = frozenset(
@@ -915,7 +951,7 @@ def main() -> None:
         the bug -- it was ask()'s tenant-scoping working exactly as intended
         (a non-admin account's query already never falls back to the admin's
         tenant/credentials, by design, via _resolve_fallback_tenant_id and
-        the model_tenant_id BYOK check in _make_research_work). The actual
+        get_own_model_instance, which every model call goes through). The actual
         bug was always in THIS listing, showing an account models it could
         never use. Sourcing the whole list from the viewer's own tenant
         fixes that: the admin's own account still sees exactly its own
@@ -935,10 +971,13 @@ def main() -> None:
 
         admin_tenant_id = get_data_tenant_id()
         # Every real account has exactly one owned tenant (its own workspace,
-        # created alongside the account -- see create_account_and_tenant);
-        # the admin_tenant_id fallback below only matters for the
-        # theoretical case of an account with no tenant join row at all.
-        owned_tenant_id = get_owned_tenant_id(g.account) or admin_tenant_id
+        # created alongside the account -- see create_account_and_tenant).
+        # One without (only ever invited into others) has no models of its
+        # own to list: never fall back to the data workspace's list, whose
+        # keys it may not use.
+        owned_tenant_id = get_owned_tenant_id(g.account)
+        if not owned_tenant_id:
+            return jsonify({"models": [], "default": {"provider": "", "model": ""}})
 
         provider_manager = create_plugin_provider_manager(tenant_id=owned_tenant_id)
         active_models = provider_manager.get_configurations(owned_tenant_id).get_models(
@@ -1942,6 +1981,12 @@ def main() -> None:
 
         return _sse_stream(app, work)
 
+    @app.route(f"{_URL_PREFIX}/atlas/<name>", methods=["GET"])
+    def atlas_asset(name):
+        """The RFC map's script and data (see _ATLAS_ASSETS). Behind login
+        like every other page asset here."""
+        return _atlas_asset_response(name, request.headers.get("Accept-Encoding", ""))
+
     @app.route(f"{_URL_PREFIX}/api/rfc-graph/global", methods=["GET"])
     def api_rfc_graph_global():
         """The whole-corpus obsoletes/updates graph -- the RFC Graph tab's
@@ -2089,23 +2134,6 @@ def main() -> None:
                 if model_provider and model_name:
                     model_kwargs = {"model_provider": model_provider, "model_name": model_name}
 
-                # This account's own tenant, if it has its own real Dify
-                # Settings/Model Provider credential configured for this
-                # provider -- None (the common case: no personal tenant, or
-                # one that hasn't configured this provider) leaves ask() on
-                # the dataset's own tenant exactly as before. Deliberately
-                # no fallback when a personal credential IS configured but
-                # fails at call time: the exception propagates as a real
-                # error (see _sse_stream), not a silent switch back to the
-                # shared key -- that would spend the org's money unasked.
-                model_tenant_id = None
-                if model_provider:
-                    from services.agentic_rag_session_service import get_owned_tenant_id
-
-                    owned_tenant_id = get_owned_tenant_id(account)
-                    if owned_tenant_id and _tenant_has_custom_credential(owned_tenant_id, model_provider):
-                        model_tenant_id = owned_tenant_id
-
                 trace: list[dict] = []
                 usage: list[dict] = []
                 claim_labels: dict[int, str] = {}
@@ -2120,7 +2148,6 @@ def main() -> None:
                     history=[{"query": t["query"], "answer": t["answer"]} for t in history],
                     usage=usage,
                     cancel_event=cancel_event,
-                    model_tenant_id=model_tenant_id,
                     claim_labels=claim_labels,
                     evidence=evidence,
                     viewer_account_id=account.id,
@@ -2700,29 +2727,14 @@ def main() -> None:
         return jsonify({"ok": True})
 
     def _demo_model_instance():
-        """Same minimal model-instance setup ask() uses when there's no
-        dataset context to derive a tenant from -- this demo never touches
-        a real Dify dataset at all, so it always falls back to the first
-        tenant, same as ask() does in that situation.
-
-        Provider/model deliberately left empty, not a hardcoded literal --
-        ModelManager.get_model_instance() treats an empty provider as "use
-        this tenant's configured default" (see ask_decision_agent.py's
-        _DEFAULT_MODEL_PROVIDER/_DEFAULT_MODEL_NAME for the full reasoning),
-        so this always follows whatever's set in Settings -> Model Provider
-        -> System Model, the same as every other caller.
+        """The viewing account's own default model, for topic-discover's
+        roadmap detection and the family-search demo -- never the data
+        workspace's (see get_own_model_instance). Raises
+        OwnModelRequiredError when the account has none.
         """
-        from core.model_manager import ModelManager
-        from graphon.model_runtime.entities.model_entities import ModelType
-        from services.agentic_rag_session_service import get_data_tenant_id
+        from services.agentic_rag_session_service import get_own_model_instance
 
-        tenant_id = get_data_tenant_id()
-        return ModelManager.for_tenant(tenant_id=tenant_id).get_model_instance(
-            tenant_id=tenant_id,
-            provider="",
-            model_type=ModelType.LLM,
-            model="",
-        )
+        return get_own_model_instance(g.account.id)
 
     @app.route(f"{_URL_PREFIX}/api/family-search-demo/roots", methods=["GET"])
     def api_family_search_demo_roots():

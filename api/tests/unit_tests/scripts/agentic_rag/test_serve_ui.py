@@ -1,12 +1,16 @@
+import gzip
 from types import SimpleNamespace
 
 import pytest
 
 from scripts.agentic_rag.serve_ui import (
+    _ATLAS_DIR,
     _PUBLIC_PATHS,
     _SPECTRUM_PORT,
     IndexPage,
+    _atlas_asset_response,
     _is_data_admin_route,
+    _load_atlas_assets,
     _public_base_url,
     _render_spectrum_page,
     _render_unsubscribe_page,
@@ -71,6 +75,17 @@ class TestRenderSpectrumPageAdminOnlyChrome:
 
         assert "__ADMIN_ONLY_HIDDEN__" not in html
         assert "__IS_DATA_ADMIN__" not in html
+        assert "__ATLAS_VERSION__" not in html
+
+
+class TestRenderSpectrumPageMobileDrawer:
+    def test_menu_button_controls_the_rail_drawer(self):
+        html = _render_spectrum_page(SimpleNamespace(email="reader@example.org"), is_data_admin=False)
+
+        assert '<aside class="po-rail" id="poRail">' in html
+        assert 'id="poMenuBtn" aria-label="Open menu" aria-controls="poRail" aria-expanded="false"' in html
+        assert 'id="poRailBackdrop"' in html
+        assert "@media (max-width: 860px)" in html
 
 
 class TestIsDataAdminRoute:
@@ -168,3 +183,45 @@ class TestRenderUnsubscribePage:
 
         assert "<script>" not in html
         assert "<b>x</b>" not in html
+
+
+class TestAtlasAssets:
+    def test_vendored_files_load_and_get_a_content_version(self):
+        assets, version = _load_atlas_assets(_ATLAS_DIR)
+
+        assert set(assets) == {"atlas-embed.js", "atlas-data.json"}
+        assert len(version) == 12
+        assert version != "missing"
+
+    def test_missing_files_give_no_assets_instead_of_failing(self, tmp_path):
+        assert _load_atlas_assets(tmp_path) == ({}, "missing")
+
+    def test_version_changes_when_the_data_changes(self, tmp_path):
+        (tmp_path / "atlas-embed.js").write_bytes(b"export {}")
+        (tmp_path / "atlas-data.json.gz").write_bytes(gzip.compress(b'{"format":1}'))
+        _, first = _load_atlas_assets(tmp_path)
+        (tmp_path / "atlas-data.json.gz").write_bytes(gzip.compress(b'{"format":1,"x":[]}'))
+        _, second = _load_atlas_assets(tmp_path)
+
+        assert first != second
+
+    def test_gzip_capable_clients_get_the_compressed_bytes(self):
+        body, status, headers = _atlas_asset_response("atlas-data.json", "gzip, deflate, br")
+
+        assert status == 200
+        assert headers["Content-Encoding"] == "gzip"
+        assert headers["Vary"] == "Accept-Encoding"
+        assert gzip.decompress(body).startswith(b'{"format":1')
+
+    def test_other_clients_get_plain_bytes(self):
+        body, status, headers = _atlas_asset_response("atlas-embed.js", "")
+
+        assert status == 200
+        assert "Content-Encoding" not in headers
+        assert headers["Content-Type"].startswith("text/javascript")
+        assert b"AtlasMap" in body or b"sigma" in body.lower()
+
+    def test_unknown_names_are_not_found(self):
+        _, status, _ = _atlas_asset_response("../serve_ui.py", "gzip")
+
+        assert status == 404
