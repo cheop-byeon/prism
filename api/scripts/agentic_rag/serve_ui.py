@@ -36,6 +36,8 @@ Then open http://localhost:8765/ (or whatever port is mapped).
 
 # ruff: noqa: T201 -- stdout output is the point of a CLI tool
 
+import gzip
+import hashlib
 import os
 import re
 import sys
@@ -469,6 +471,48 @@ def _render_index_page(account) -> str:
     )
 
 
+# The RFC Graph page's map and lineage views, vendored from rfc-atlas by
+# dev/sync-rfc-atlas (see rfc_atlas/SOURCE.md). Held gzipped in memory and
+# sent as-is to browsers that accept gzip, since nginx doesn't compress here.
+# _ATLAS_VERSION is a content hash put in the asset URLs, so browsers can
+# cache them indefinitely and still pick up a new sync straight away.
+_ATLAS_DIR = Path(__file__).parent / "rfc_atlas"
+
+
+def _load_atlas_assets(atlas_dir: Path) -> tuple[dict[str, tuple[bytes, str]], str]:
+    script_path = atlas_dir / "atlas-embed.js"
+    data_path = atlas_dir / "atlas-data.json.gz"
+    if not (script_path.is_file() and data_path.is_file()):
+        return {}, "missing"
+    script = script_path.read_bytes()
+    data_gz = data_path.read_bytes()
+    assets = {
+        "atlas-embed.js": (gzip.compress(script, mtime=0), "text/javascript; charset=utf-8"),
+        "atlas-data.json": (data_gz, "application/json"),
+    }
+    version = hashlib.sha256(script + data_gz).hexdigest()[:12]
+    return assets, version
+
+
+_ATLAS_ASSETS, _ATLAS_VERSION = _load_atlas_assets(_ATLAS_DIR)
+
+
+def _atlas_asset_response(name: str, accept_encoding: str) -> tuple[bytes, int, dict[str, str]]:
+    asset = _ATLAS_ASSETS.get(name)
+    if asset is None:
+        return b"Not found", 404, {"Content-Type": "text/plain; charset=utf-8"}
+    body, content_type = asset
+    headers = {
+        "Content-Type": content_type,
+        "Cache-Control": "private, max-age=31536000, immutable",
+        "Vary": "Accept-Encoding",
+    }
+    if "gzip" in accept_encoding.lower():
+        headers["Content-Encoding"] = "gzip"
+        return body, 200, headers
+    return gzip.decompress(body), 200, headers
+
+
 def _render_spectrum_page(account, is_data_admin: bool) -> str:
     """Same placeholder-fill as _render_index_page, against
     _SPECTRUM_PAGE_HTML instead -- kept as a separate function (not a
@@ -494,6 +538,7 @@ def _render_spectrum_page(account, is_data_admin: bool) -> str:
         .replace("__PRISM_URL_PREFIX__", _URL_PREFIX)
         .replace("__ADMIN_ONLY_HIDDEN__", "" if is_data_admin else " hidden")
         .replace("__IS_DATA_ADMIN__", "true" if is_data_admin else "false")
+        .replace("__ATLAS_VERSION__", _ATLAS_VERSION)
     )
 
 
@@ -1874,6 +1919,12 @@ def main() -> None:
             return {"results": results, "total_available": listing.get("count", len(results))}
 
         return _sse_stream(app, work)
+
+    @app.route(f"{_URL_PREFIX}/atlas/<name>", methods=["GET"])
+    def atlas_asset(name):
+        """The RFC map's script and data (see _ATLAS_ASSETS). Behind login
+        like every other page asset here."""
+        return _atlas_asset_response(name, request.headers.get("Accept-Encoding", ""))
 
     @app.route(f"{_URL_PREFIX}/api/rfc-graph/global", methods=["GET"])
     def api_rfc_graph_global():

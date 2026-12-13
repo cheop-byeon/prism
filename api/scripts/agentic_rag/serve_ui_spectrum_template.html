@@ -705,9 +705,6 @@
   .rx-reading { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--po-line); }
   .rx-readinggrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .rx-note { font-size: 12px; color: var(--po-muted); margin-top: 14px; }
-  .rx-clusters { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 18px; margin-top: 20px; }
-  .rx-cluster { background: var(--po-paper); border: 1px solid var(--po-line); border-radius: 45% 40% 42% 35%; padding: 34px 15px; text-align: center; color: var(--po-accent); }
-  .rx-cluster span { display: block; font-size: 12px; color: var(--po-muted); }
   .rx-time { border-left: 2px solid var(--po-line); padding-left: 20px; }
   .rx-row { padding: 14px 0; border-bottom: 1px solid var(--po-line); }
   .rx-table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -715,7 +712,94 @@
   .rx-table button { background: transparent; color: var(--po-accent); }
   .rx-tablewrap { overflow: auto; }
   .rx-count { font-size: 12px; color: var(--po-muted); }
-  @media (max-width: 1000px) { .rx-layout { grid-template-columns: 1fr; } .rx-inspector { min-height: 0; } }
+  /* Explore corpus: rfc-atlas's map of every RFC (vendored, see
+     rfc_atlas/SOURCE.md). The map canvas stays dark in both themes -- its
+     highlight colours (white "this RFC", pale greens and pinks) are made
+     for a dark background -- while the side panel follows the page theme. */
+  .rx-atlas { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; margin-top: 18px; }
+  /* The display rules above beat the hidden attribute's default, so the
+     focus-only controls need this to actually hide in Explore corpus. */
+  .rx-atlas[hidden], .rx-layout[hidden], .rx-controls[hidden], .rx-filters[hidden],
+  .rx-count[hidden], .rx-note[hidden] { display: none; }
+  .rx-atlas-stage {
+    position: relative; height: 640px; border-radius: 12px; overflow: hidden;
+    background: radial-gradient(ellipse at 50% 45%, #131a33, #0b0f1e 75%); border: 1px solid var(--po-line);
+  }
+  .rx-atlas-canvas { position: absolute; inset: 0; }
+  .rx-atlas-status {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    color: #c9d1e6; font-size: 13px; background: rgba(12, 16, 32, 0.8); padding: 10px 16px; border-radius: 8px;
+  }
+  .rx-atlas-status[hidden] { display: none; }
+  .rx-atlas-timebar {
+    position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 10px;
+    background: rgba(12, 16, 32, 0.82); border: 1px solid #2d3656; border-radius: 9px; padding: 7px 10px; color: #c9d1e6; font-size: 12px;
+  }
+  .rx-atlas-timebar button {
+    background: #2b2450; color: #d9ceff; border-radius: 6px; width: 32px; height: 28px; flex-shrink: 0; font-size: 12px;
+  }
+  .rx-atlas-timebar input { flex: 1; min-width: 0; accent-color: #b5a3ff; }
+  .rx-atlas-timebar span { min-width: 150px; text-align: right; white-space: nowrap; }
+  .rx-atlas-reset {
+    position: absolute; top: 12px; right: 12px; background: rgba(12, 16, 32, 0.82); color: #c9d1e6;
+    border: 1px solid #2d3656; border-radius: 7px; padding: 6px 10px; font-size: 12px;
+  }
+  .rx-atlas-side { min-height: 0; max-height: 640px; overflow-y: auto; }
+  .rx-atlas-side h2 { font-size: 18px; }
+  .rx-atlas-search { display: flex; gap: 6px; margin-bottom: 10px; }
+  .rx-atlas-side .rx-atlas-search button { display: inline-block; width: auto; margin: 0; padding: 8px 12px; background: transparent; color: var(--po-ink); }
+  .rx-atlas-search input {
+    flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--po-line); border-radius: 7px;
+    background: var(--po-bg); color: var(--po-ink); font-size: 13px;
+  }
+  .rx-atlas-side button.rx-atlas-hit {
+    display: block; width: 100%; text-align: left; background: transparent; color: var(--po-ink);
+    padding: 7px 8px; margin: 0; border-radius: 6px; font-size: 12px;
+  }
+  .rx-atlas-side button.rx-atlas-hit:hover { background: var(--po-soft); }
+  .rx-atlas-side button.rx-atlas-hit small { display: block; color: var(--po-muted); font-size: 11px; }
+  .rx-atlas-key { list-style: none; padding: 0; margin: 8px 0 14px; display: flex; flex-direction: column; gap: 2px; }
+  .rx-atlas-side .rx-atlas-key button {
+    display: flex; align-items: center; gap: 8px; width: 100%; background: transparent; color: var(--po-ink);
+    padding: 5px 6px; margin: 0; border-radius: 6px; font-size: 12px; text-align: left;
+  }
+  .rx-atlas-side .rx-atlas-key button[aria-pressed="true"] { background: var(--po-tint); color: var(--po-accent); }
+  .rx-swatch { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25); display: inline-block; }
+  .rx-atlas-role { border-top: 1px solid var(--po-line); padding: 8px 0; }
+  .rx-atlas-role summary { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; color: var(--po-ink); }
+  .rx-atlas-role summary b { margin-left: auto; font-weight: 600; color: var(--po-muted); }
+  .rx-atlas-ids { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+  .rx-atlas-side .rx-atlas-ids button {
+    display: inline-block; width: auto; margin: 0; padding: 3px 7px; font-size: 11px; border-radius: 5px;
+    background: var(--po-soft); color: var(--po-ink);
+  }
+  .rx-atlas-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+
+  /* Lineage view: rfc-atlas's lineage -- one column per year, replacement
+     arrows from older to newer. */
+  .rx-lineage { --faint: var(--po-muted); overflow-x: auto; background: var(--po-paper); border: 1px solid var(--po-line); border-radius: 12px; padding: 6px 0; margin-bottom: 8px; }
+  .rx-lineage .lineage { display: block; margin: 0 auto; }
+  .rx-lineage .lineage text { font-family: var(--po-sans); }
+  .rx-lineage .yr { fill: var(--po-muted); font-size: 12px; }
+  .rx-lineage .grid { stroke: var(--po-line); }
+  .rx-lineage .edge { fill: none; stroke: var(--po-muted); stroke-width: 1.3; }
+  .rx-lineage .node rect { fill: var(--po-paper); stroke: var(--po-line); stroke-width: 1.2; }
+  .rx-lineage .node.live rect { stroke: var(--po-accent); stroke-width: 2; fill: var(--po-tint); }
+  .rx-lineage .node.focus rect { stroke: var(--po-ink); stroke-width: 2.4; }
+  .rx-lineage .node .id { font-family: var(--po-mono); font-size: 12px; font-weight: 600; fill: var(--po-ink); }
+  .rx-lineage .node .t { font-size: 11.5px; fill: var(--po-muted); }
+  .rx-lineage .node { cursor: pointer; }
+  .rx-lineage .node:hover rect { stroke: var(--po-accent); }
+  .rx-lineage-note { font-size: 11px; color: var(--po-muted); margin: 0 0 20px; }
+
+  @media (max-width: 1000px) {
+    .rx-layout, .rx-atlas { grid-template-columns: 1fr; } .rx-inspector { min-height: 0; }
+    .rx-atlas-side { max-height: none; }
+  }
+  @media (max-width: 600px) {
+    .rx-atlas-stage { height: 440px; }
+    .rx-atlas-timebar span { min-width: 0; }
+  }
   @media (max-width: 600px) { .rx-lanes { grid-template-columns: 1fr; } .rx-center { margin-top: 0; } .rx-readinggrid { grid-template-columns: 1fr; } }
   .pm-process { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 9px; margin: 20px 0; }
   .pm-process div { padding: 12px 10px; background: var(--po-soft); border: 1px solid var(--po-line); border-radius: 8px; font-size: 12px; }
@@ -1373,9 +1457,9 @@ const IS_DATA_ADMIN = __IS_DATA_ADMIN__;</script>
         <label><input type="checkbox" id="poGraphFilterFamily">Citation match</label>
         <label><input type="checkbox" id="poGraphFilterTopic">Topic match</label>
       </div>
-      <div class="rx-controls">
+      <div class="rx-controls" id="poGraphViewControls">
         <button type="button" data-rxview="map" aria-pressed="true">Relationship map</button>
-        <button type="button" data-rxview="time" aria-pressed="false">Chronology</button>
+        <button type="button" data-rxview="time" aria-pressed="false">Lineage</button>
         <button type="button" data-rxview="list" aria-pressed="false">List</button>
         <label id="poGraphDepthLabel">Reach
           <select id="poGraphDepth" aria-label="Neighborhood depth">
@@ -1386,9 +1470,29 @@ const IS_DATA_ADMIN = __IS_DATA_ADMIN__;</script>
         <label id="poGraphFilterListLabel" hidden>Filter list <input id="poGraphListFilter" placeholder="RFC or title" size="16"></label>
       </div>
       <div class="rx-count" id="poGraphCount" role="status"></div>
-      <div class="rx-layout">
+      <div class="rx-layout" id="poGraphLayout">
         <div class="rx-canvas" id="poGraphCanvas"></div>
         <aside class="rx-inspector" id="poGraphInspector" aria-live="polite"></aside>
+      </div>
+      <div class="rx-atlas" id="poAtlas" hidden>
+        <div class="rx-atlas-stage">
+          <div class="rx-atlas-canvas" id="poAtlasCanvas" role="img" aria-label="Map of every RFC, coloured by IETF area"></div>
+          <div class="rx-atlas-status" id="poAtlasStatus" role="status">Loading the map of every RFC…</div>
+          <button type="button" class="rx-atlas-reset" id="poAtlasReset">Reset view</button>
+          <div class="rx-atlas-timebar">
+            <button type="button" id="poAtlasPlay" aria-label="Play the time-lapse">&#9654;</button>
+            <input type="range" id="poAtlasYear" min="1969" max="2026" step="1" value="2026" aria-label="Show RFCs published up to this year">
+            <span id="poAtlasYearLabel">All years</span>
+          </div>
+        </div>
+        <aside class="rx-inspector rx-atlas-side" id="poAtlasSide" aria-live="polite">
+          <form class="rx-atlas-search" id="poAtlasSearchForm" role="search">
+            <input id="poAtlasSearchInput" type="search" placeholder="RFC number or title words" aria-label="Find an RFC on the map" autocomplete="off">
+            <button type="submit" class="po-secondary">Find</button>
+          </form>
+          <div id="poAtlasResults"></div>
+          <div id="poAtlasDetail"></div>
+        </aside>
       </div>
       <p class="rx-note" id="poGraphNote">Citation match and Topic match are only ever shown for the RFC you're directly focused on -- extending Reach to 2 hops follows Obsoletes/Updates only, since neither citation nor topic similarity is well-defined two hops removed from the RFC you actually asked about.</p>
     </section>
@@ -4522,8 +4626,6 @@ let rxMode = 'focus';
 let rxView = 'map';
 let rxData = { center: null, nodes: [], edges: [] };
 let rxSelected = { node: null };
-let rxGlobalData = null;
-let rxCorpusWg = null;
 
 function loadGraphPage() {
   const inputEl = document.getElementById('poGraphInput');
@@ -4533,14 +4635,18 @@ function loadGraphPage() {
 
 function rxSetMode(mode) {
   rxMode = mode;
+  const focus = mode === 'focus';
   document.querySelectorAll('[data-rxmode]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.rxmode === mode)));
-  document.getElementById('poGraphForm').hidden = mode !== 'focus';
-  document.getElementById('poGraphFilters').hidden = mode !== 'focus';
+  ['poGraphForm', 'poGraphFilters', 'poGraphViewControls', 'poGraphCount', 'poGraphLayout', 'poGraphNote'].forEach((id) => {
+    document.getElementById(id).hidden = !focus;
+  });
+  document.getElementById('poAtlas').hidden = focus;
+  if (focus) atlasStopPlaying();
 }
 
 document.querySelectorAll('[data-rxmode]').forEach((b) => b.addEventListener('click', () => {
   rxSetMode(b.dataset.rxmode);
-  if (rxMode === 'corpus') rxLoadCorpus();
+  if (rxMode === 'corpus') atlasOpen();
   else if (rxFocus) rxDraw();
 }));
 
@@ -4626,7 +4732,7 @@ function rxEdgeButton(e) {
 }
 
 function rxDraw() {
-  if (rxMode === 'corpus') { rxDrawCorpus(); return; }
+  if (rxMode === 'corpus') return;
   const canvasEl = document.getElementById('poGraphCanvas');
   const countEl = document.getElementById('poGraphCount');
   const es = rxVisibleEdges();
@@ -4647,7 +4753,10 @@ function rxDraw() {
     }</tbody></table></div>`;
   } else if (rxView === 'time') {
     const sorted = ids.slice().sort((a, b) => rxNumValue(a) - rxNumValue(b));
-    html = `<div class="rx-lanehead">Publication order (by RFC number) · selected neighborhood</div><div class="rx-time">${
+    html = `<div class="rx-lanehead">Replacement history</div>
+      <div class="rx-lineage" id="poLineage"><p class="rx-sub" style="padding:0 14px;">Loading…</p></div>
+      <p class="rx-lineage-note" id="poLineageNote"></p>
+      <div class="rx-lanehead">Publication order (by RFC number) · selected neighborhood</div><div class="rx-time">${
       sorted.map((id) => `<div class="rx-row">${rxNode(id, id === rxFocus)}${es.filter((e) => e.source === id).map(rxEdgeButton).join('<br>')}</div>`).join('')
     }</div>`;
   } else {
@@ -4664,6 +4773,7 @@ function rxDraw() {
     }</div></div>` : '');
   }
   canvasEl.innerHTML = html;
+  if (rxView === 'time') rxRenderLineage(rxFocus);
   rxInspect();
 }
 
@@ -4714,70 +4824,228 @@ function rxHandleClick(e) {
   else if (b.dataset.rxreaddoc) { go('document'); goToDocument(b.dataset.rxreaddoc); }
   else if (b.dataset.rxfocus) { document.getElementById('poGraphDepth').value = '1'; rxExplore(b.dataset.rxfocus); }
   else if (b.dataset.rxexpand) { document.getElementById('poGraphDepth').value = '2'; rxExplore(b.dataset.rxexpand); }
-  else if (b.dataset.rxwg) { rxCorpusWg = b.dataset.rxwg; rxDrawCorpus(); }
-  else if (b.dataset.rxback === 'corpus') { rxCorpusWg = null; rxDrawCorpus(); }
 }
 document.getElementById('poGraphCanvas').addEventListener('click', rxHandleClick);
 document.getElementById('poGraphInspector').addEventListener('click', rxHandleClick);
 
-function rxLoadCorpus() {
-  const countEl = document.getElementById('poGraphCount');
-  if (rxGlobalData) { rxDrawCorpus(); return; }
-  countEl.textContent = 'Loading the whole-corpus Obsoletes/Updates graph…';
-  document.getElementById('poGraphCanvas').innerHTML = '';
-  document.getElementById('poGraphInspector').innerHTML = '';
-  const source = new EventSource(`${PRISM_PREFIX}/api/rfc-graph/global`);
-  source.onmessage = (ev) => {
-    const msg = JSON.parse(ev.data);
-    if (msg.type === 'progress') {
-      countEl.textContent = msg.message || 'Working…';
-    } else if (msg.type === 'result') {
-      source.close();
-      if (msg.data.error) { countEl.textContent = msg.data.error; return; }
-      rxGlobalData = msg.data;
-      rxDrawCorpus();
-    } else if (msg.type === 'error') {
-      source.close();
-      countEl.textContent = msg.message;
-    }
-  };
-  source.onerror = () => { source.close(); countEl.textContent = 'Connection lost while loading the corpus graph.'; };
+// -- Explore corpus: rfc-atlas's map of every RFC, and the Lineage view. Both
+// come from one vendored module and one data file (see rfc_atlas/SOURCE.md and
+// serve_ui.py's _ATLAS_ASSETS), loaded the first time either view opens. The
+// highlight sets are precomputed by rfc-atlas from its graph, so nothing here
+// calls the datatracker. -----------------------------------------------------
+const ATLAS_VERSION = '__ATLAS_VERSION__';
+const ATLAS_TRY = [
+  ['RFC2616', 'HTTP/1.1 (2616): what replaced it?'],
+  ['RFC1035', 'DNS (1035): what to read with it?'],
+  ['RFC3986', 'URIs (3986): who depends on it?'],
+  ['RFC5246', 'TLS 1.2 (5246): still cited?'],
+];
+const ATLAS_ROLE_LIMIT = 60;
+let atlasLib = null;
+let atlasData = null;
+let atlasLoading = null;
+let atlasMap = null;
+let atlasFocusId = null;
+let atlasPlayTimer = null;
+
+function atlasEnsure() {
+  if (atlasLoading) return atlasLoading;
+  const base = `${PRISM_PREFIX}/atlas`;
+  atlasLoading = Promise.all([
+    import(`${base}/atlas-embed.js?v=${ATLAS_VERSION}`),
+    fetch(`${base}/atlas-data.json?v=${ATLAS_VERSION}`).then((r) => {
+      if (!r.ok) throw new Error(`Could not load the RFC map data (${r.status}).`);
+      return r.json();
+    }),
+  ]).then(([lib, raw]) => {
+    atlasLib = lib;
+    atlasData = new lib.AtlasData(raw);
+    return atlasData;
+  });
+  atlasLoading.catch(() => { atlasLoading = null; });
+  return atlasLoading;
 }
 
-function rxDrawCorpus() {
-  if (!rxGlobalData) return;
-  const countEl = document.getElementById('poGraphCount');
-  const canvasEl = document.getElementById('poGraphCanvas');
-  const nodes = rxGlobalData.nodes || [];
-  const edges = rxGlobalData.edges || [];
-  countEl.textContent = `${nodes.length.toLocaleString()} documents · ${edges.length.toLocaleString()} relationships across the corpus`;
-  if (rxCorpusWg) {
-    const wgNodes = nodes.filter((n) => (n.wg || '(none)') === rxCorpusWg).slice().sort((a, b) => rxNumValue(a.id) - rxNumValue(b.id));
-    canvasEl.innerHTML = `
-      <button type="button" class="rx-edge" data-rxback="corpus">← Back to working groups</button>
-      <div class="rx-lanehead">${escapeHtml(rxCorpusWg)} · ${wgNodes.length} RFC${wgNodes.length === 1 ? '' : 's'}</div>
-      <div class="rx-tablewrap"><table class="rx-table"><thead><tr><th>Document</th><th>Title</th><th>Std level</th><th></th></tr></thead><tbody>${
-        wgNodes.map((n) => `<tr><td>${escapeHtml(n.id)}</td><td>${escapeHtml(n.title || '')}</td><td>${escapeHtml((n.std_level || '—').toUpperCase())}</td><td><button type="button" data-rxfocus="${escapeHtml(n.id)}">Focus →</button></td></tr>`).join('')
-      }</tbody></table></div>
-    `;
-  } else {
-    const counts = new Map();
-    nodes.forEach((n) => { const wg = n.wg || ''; if (wg) counts.set(wg, (counts.get(wg) || 0) + 1); });
-    const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]);
-    const top = ranked.slice(0, 8);
-    const remaining = ranked.length - top.length;
-    canvasEl.innerHTML = `
-      <div class="rx-lanehead">Explore a working group</div>
-      <div class="rx-clusters">${top.map(([wg, count]) => `<button type="button" class="rx-cluster" data-rxwg="${escapeHtml(wg)}">${escapeHtml(wg.toUpperCase())}<span>${count} RFC${count === 1 ? '' : 's'}</span></button>`).join('')}</div>
-      <p class="rx-note">${remaining > 0 ? remaining + ' more working groups not shown here — ' : ''}Select a working group to see its RFCs, then focus on one to explore its full relationship map.</p>
-    `;
-  }
-  document.getElementById('poGraphInspector').innerHTML = `
-    <div class="po-eyebrow">Corpus overview</div>
-    <h2>${nodes.length.toLocaleString()} RFCs</h2>
-    <p class="rx-sub">${edges.length.toLocaleString()} real Obsoletes/Updates relationships, across every working group with at least one.</p>
-  `;
+function atlasOpen() {
+  if (atlasMap) { atlasRenderDetail(); return; }
+  const statusEl = document.getElementById('poAtlasStatus');
+  statusEl.hidden = false;
+  statusEl.textContent = 'Loading the map of every RFC…';
+  atlasEnsure().then(() => {
+    if (atlasMap) return;
+    atlasMap = new atlasLib.AtlasMap(document.getElementById('poAtlasCanvas'), atlasData.graphData(), atlasData.layout(), {
+      onSelect: (id) => atlasSelect(id),
+    });
+    const years = atlasData.docs.map((d) => d.year).filter(Boolean);
+    const slider = document.getElementById('poAtlasYear');
+    slider.min = String(Math.min(...years));
+    slider.max = String(Math.max(...years));
+    slider.value = slider.max;
+    statusEl.hidden = true;
+    atlasRenderDetail();
+  }).catch((err) => {
+    statusEl.textContent = err.message || 'Could not load the RFC map.';
+  });
 }
+
+function atlasSelect(id) {
+  if (!atlasMap) return;
+  atlasFocusId = id && atlasData.doc(id) ? id : null;
+  atlasMap.setFocus(atlasFocusId, atlasFocusId ? atlasData.focus(atlasFocusId) : null);
+  if (atlasFocusId) atlasMap.flyTo(atlasFocusId);
+  atlasRenderDetail();
+}
+
+function atlasRfcButton(id, cls = '') {
+  const d = atlasData.doc(id);
+  if (!d) return '';
+  return `<button type="button" class="${cls}" data-atlas-rfc="${escapeHtml(id)}" title="${escapeHtml(d.title)}">${cls ? `RFC ${d.num}<small>${escapeHtml(d.title)}</small>` : d.num}</button>`;
+}
+
+function atlasRenderDetail() {
+  const el = document.getElementById('poAtlasDetail');
+  if (!atlasData) return;
+  if (!atlasFocusId) {
+    const active = atlasMap ? atlasMap.areaFilter : null;
+    el.innerHTML = `
+      <div class="po-eyebrow">Every RFC, by what it depends on</div>
+      <h2>${atlasData.docs.length.toLocaleString()} RFCs</h2>
+      <p class="rx-sub">Close together: same working group, or they replace, update or cite each other. Size: how many RFCs depend on it. Click an RFC to light up what replaced it, what to read with it, and what it depends on.</p>
+      <div class="pt-label">IETF area</div>
+      <ul class="rx-atlas-key">${atlasLib.AREAS.map((a) => `<li><button type="button" data-atlas-area="${a.key}" aria-pressed="${a.key === active}"><span class="rx-swatch" style="background:${a.color}"></span>${escapeHtml(a.name)}</button></li>`).join('')}</ul>
+      <div class="pt-label">Try</div>
+      ${ATLAS_TRY.map(([id, label]) => `<button type="button" class="rx-atlas-hit" data-atlas-rfc="${id}">${escapeHtml(label)}</button>`).join('')}
+      <p class="rx-sub">Press &#9654; to watch every RFC since ${document.getElementById('poAtlasYear').min} appear, and fade when replaced.</p>
+      <p class="rx-sub">Map and relationships from <a href="https://github.com/cheop-byeon/rfc-atlas" target="_blank" rel="noopener">RFC Atlas</a>.</p>`;
+    return;
+  }
+  const d = atlasData.doc(atlasFocusId);
+  const f = atlasData.focus(atlasFocusId);
+  const roles = atlasLib.ROLES.filter((r) => r.key !== 'self' && (f[r.key] || []).length).map((r) => {
+    const ids = [...new Set(f[r.key])].sort((a, b) => rxNumValue(a) - rxNumValue(b));
+    const shown = ids.slice(0, ATLAS_ROLE_LIMIT).map((id) => atlasRfcButton(id)).join('');
+    const more = ids.length > ATLAS_ROLE_LIMIT ? `<span class="rx-sub">and ${ids.length - ATLAS_ROLE_LIMIT} more</span>` : '';
+    return `<details class="rx-atlas-role"><summary><span class="rx-swatch" style="background:${r.color}"></span>${escapeHtml(r.name)}<b>${ids.length}</b></summary><div class="rx-atlas-ids">${shown}${more}</div></details>`;
+  }).join('');
+  el.innerHTML = `
+    <div class="po-eyebrow">RFC ${d.num} · ${d.year || ''}${d.obsolete ? ' · Obsolete' : ''}</div>
+    <h2>${escapeHtml(d.title)}</h2>
+    <p class="rx-sub">${escapeHtml(d.status || '')}${d.wg ? ` · ${escapeHtml(d.wg)} working group` : ''}</p>
+    ${roles || '<p class="rx-sub">No recorded relationships.</p>'}
+    <div class="rx-atlas-actions">
+      <button type="button" data-rxfocus="${escapeHtml(d.id)}">Explore its neighbourhood</button>
+      <button type="button" data-rxreaddoc="${escapeHtml(d.id)}">Read this RFC in Documents</button>
+      <button type="button" class="po-secondary" data-atlas-clear>Clear selection</button>
+    </div>`;
+}
+
+function atlasSetYear(value) {
+  const slider = document.getElementById('poAtlasYear');
+  const label = document.getElementById('poAtlasYearLabel');
+  slider.value = String(value);
+  if (Number(value) >= Number(slider.max)) {
+    atlasMap.setYear(null);
+    label.textContent = 'All years';
+    return;
+  }
+  atlasMap.setYear(Number(value));
+  const c = atlasMap.counts(Number(value));
+  label.textContent = `${value} · ${c.published.toLocaleString()} published, ${c.current.toLocaleString()} current`;
+}
+
+function atlasStopPlaying() {
+  if (!atlasPlayTimer) return;
+  clearInterval(atlasPlayTimer);
+  atlasPlayTimer = null;
+  const btn = document.getElementById('poAtlasPlay');
+  btn.innerHTML = '&#9654;';
+  btn.setAttribute('aria-label', 'Play the time-lapse');
+}
+
+document.getElementById('poAtlasPlay').addEventListener('click', () => {
+  if (!atlasMap) return;
+  if (atlasPlayTimer) { atlasStopPlaying(); return; }
+  const slider = document.getElementById('poAtlasYear');
+  let year = Number(slider.value) >= Number(slider.max) ? Number(slider.min) : Number(slider.value);
+  const btn = document.getElementById('poAtlasPlay');
+  btn.innerHTML = '&#10074;&#10074;';
+  btn.setAttribute('aria-label', 'Pause the time-lapse');
+  atlasSetYear(year);
+  atlasPlayTimer = setInterval(() => {
+    year += 1;
+    atlasSetYear(year);
+    if (year >= Number(slider.max)) atlasStopPlaying();
+  }, 160);
+});
+document.getElementById('poAtlasYear').addEventListener('input', (e) => {
+  if (!atlasMap) return;
+  atlasStopPlaying();
+  atlasSetYear(e.target.value);
+});
+document.getElementById('poAtlasReset').addEventListener('click', () => { if (atlasMap) atlasMap.reset(); });
+
+document.getElementById('poAtlasSearchForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const resultsEl = document.getElementById('poAtlasResults');
+  const text = document.getElementById('poAtlasSearchInput').value.trim();
+  if (!atlasData || !text) { resultsEl.innerHTML = ''; return; }
+  const hits = atlasData.search(text);
+  if (hits.length === 1) {
+    resultsEl.innerHTML = '';
+    atlasSelect(hits[0].id);
+    return;
+  }
+  resultsEl.innerHTML = hits.length
+    ? hits.map((h) => atlasRfcButton(h.id, 'rx-atlas-hit')).join('')
+    : '<p class="rx-sub">No RFC matches that.</p>';
+});
+
+document.getElementById('poAtlasSide').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || !atlasMap) return;
+  if (b.dataset.atlasRfc) {
+    if (b.classList.contains('rx-atlas-hit')) document.getElementById('poAtlasResults').innerHTML = '';
+    atlasSelect(b.dataset.atlasRfc);
+  } else if (b.dataset.atlasArea) {
+    atlasMap.setAreaFilter(b.dataset.atlasArea);
+    atlasRenderDetail();
+  } else if (b.hasAttribute('data-atlas-clear')) {
+    atlasSelect(null);
+  } else {
+    rxHandleClick(e);
+  }
+});
+
+// Lineage view (Focus mode): the RFC's whole obsoletes family, one column per
+// year. Clicking a box focuses the graph on that RFC.
+function rxRenderLineage(focusId) {
+  atlasEnsure().then(() => {
+    const el = document.getElementById('poLineage');
+    const noteEl = document.getElementById('poLineageNote');
+    if (!el || rxFocus !== focusId) return;
+    const id = atlasLib.norm(focusId);
+    const lineage = id ? atlasData.lineage(id) : null;
+    if (!lineage) {
+      el.innerHTML = `<p class="rx-sub" style="padding:0 14px;">${escapeHtml(focusId)} isn't in the RFC map data.</p>`;
+      return;
+    }
+    if (lineage.nodes.length < 2) {
+      el.innerHTML = `<p class="rx-sub" style="padding:0 14px;">No replacement history: ${escapeHtml(focusId)} hasn't been obsoleted and doesn't obsolete another RFC.</p>`;
+      return;
+    }
+    el.innerHTML = atlasLib.lineageSvg(lineage, { href: () => '#' });
+    noteEl.textContent = 'Arrows run from an RFC to the one that obsoleted it. Filled boxes are current; the dark outline is this RFC. Click a box to focus on it.';
+  }).catch((err) => {
+    const el = document.getElementById('poLineage');
+    if (el) el.innerHTML = `<p class="rx-sub" style="padding:0 14px;">${escapeHtml(err.message || 'Could not load the replacement history.')}</p>`;
+  });
+}
+document.getElementById('poGraphCanvas').addEventListener('click', (e) => {
+  const link = e.target.closest('a[data-rfc]');
+  if (!link) return;
+  e.preventDefault();
+  rxExplore(link.dataset.rfc);
+});
 
 // -- Usage -- real /api/observability?days=N (org-wide, data-admin gated
 // server-side; a non-admin just sees the resulting {error} rendered
