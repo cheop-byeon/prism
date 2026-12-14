@@ -23,6 +23,12 @@
 #   GITHUB_CLIENT_SECRET      ...and its client secret. Keep it in docker/.env only.
 #                             The app's callback URL must be
 #                             <CONSOLE_API_URL>/console/api/oauth/authorize/github
+#   OIDC_ISSUER               an OpenID Connect provider for "Sign in with ...",
+#                             e.g. https://auth.dataporten.no for Feide
+#   OIDC_CLIENT_ID            ...its client ID
+#   OIDC_CLIENT_SECRET        ...and client secret (docker/.env only)
+#   OIDC_LABEL                the button's name (default Feide). Redirect URI:
+#                             <CONSOLE_API_URL>/console/api/oauth/authorize/oidc
 #   IETFDATA_SERVICE_URL      the ietfdata_service sidecar (default http://ietfdata_service:8010)
 #   IETFDATA_SERVICE_TIMEOUT  seconds (default 60)
 #   IETFDATA_LOGLEVEL         sidecar log level (default INFO)
@@ -42,6 +48,10 @@ x-prism-env: &prism-env
   ENABLE_SOCIAL_OAUTH_LOGIN: ${ENABLE_SOCIAL_OAUTH_LOGIN:-false}
   GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
   GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+  OIDC_ISSUER: ${OIDC_ISSUER:-}
+  OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+  OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+  OIDC_LABEL: ${OIDC_LABEL:-Feide}
   IETFDATA_SERVICE_URL: ${IETFDATA_SERVICE_URL:-http://ietfdata_service:8010}
   IETFDATA_SERVICE_TIMEOUT: ${IETFDATA_SERVICE_TIMEOUT:-60}
 

@@ -15,11 +15,15 @@ services:
     environment:
       <<: *staging-urls
       PRISM_URL_PREFIX: /prism
-      # The login page shows "Sign in with GitHub" only when these are set
-      # (from docker/.env, as for the api in docker-compose.prism.yaml).
+      # The login page shows "Sign in with Feide/GitHub" only when these are
+      # set (from docker/.env, as for the api in docker-compose.prism.yaml).
       ENABLE_SOCIAL_OAUTH_LOGIN: ${ENABLE_SOCIAL_OAUTH_LOGIN:-false}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_LABEL: ${OIDC_LABEL:-Feide}
 
   api:
     environment: *staging-urls

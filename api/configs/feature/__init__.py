@@ -1136,6 +1136,26 @@ class AuthConfig(BaseSettings):
         default=None,
     )
 
+    OIDC_ISSUER: str | None = Field(
+        description="OpenID Connect provider for sign-in, e.g. https://auth.dataporten.no for Feide",
+        default=None,
+    )
+
+    OIDC_CLIENT_ID: str | None = Field(
+        description="OpenID Connect client ID",
+        default=None,
+    )
+
+    OIDC_CLIENT_SECRET: str | None = Field(
+        description="OpenID Connect client secret",
+        default=None,
+    )
+
+    OIDC_LABEL: str = Field(
+        description='Name on the sign-in button, as in "Sign in with Feide"',
+        default="Feide",
+    )
+
     ACCESS_TOKEN_EXPIRE_MINUTES: PositiveInt = Field(
         description="Expiration time for access tokens in minutes",
         default=60,
