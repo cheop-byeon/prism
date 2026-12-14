@@ -3049,20 +3049,27 @@ def main() -> None:
     def api_sessions_get(session_id):
         from services.agentic_rag_session_service import AgenticRagSessionService
 
+        # Not a session id at all (e.g. an old link to the removed
+        # /api/sessions/shared list): a 404, not a database error.
+        try:
+            uuid.UUID(session_id)
+        except ValueError:
+            return jsonify({"error": "session not found"}), 404
         # get_session_for_view, not get_session -- lets this account open a
         # session it doesn't own if the owner has shared it, read-only.
         session = AgenticRagSessionService.get_session_for_view(session_id, account=g.account)
         if session is None:
             return jsonify({"error": "session not found"}), 404
+        from services.prism_shared_answers_service import PrismSharedAnswersService
+
         is_owner = session.from_account_id == g.account.id
         turns = AgenticRagSessionService.get_turns(session_id, account=g.account)
-        owner_email = None
-        if not is_owner:
-            from extensions.ext_database import db
-            from models.account import Account
-
-            owner_row = db.session.query(Account.email).filter(Account.id == session.from_account_id).first()
-            owner_email = owner_row[0] if owner_row else None
+        shared = AgenticRagSessionService.get_session_shared(session_id)
+        # A shared session names its author by name, never by email.
+        owner_name = None if is_owner else PrismSharedAnswersService.author_name(session)
+        helpful = (
+            PrismSharedAnswersService.helpful_state(account=g.account, conversation_id=session_id) if shared else None
+        )
         return jsonify(
             {
                 "id": session.id,
@@ -3071,8 +3078,9 @@ def main() -> None:
                 "model_provider": session.model_provider,
                 "model_id": session.model_id,
                 "is_owner": is_owner,
-                "shared": AgenticRagSessionService.get_session_shared(session_id),
-                "owner_email": owner_email,
+                "shared": shared,
+                "owner_name": owner_name,
+                "helpful": helpful,
                 # +"Z": naive datetime that's actually UTC -- see
                 # AgenticRagSessionService.list_sessions' own note on why.
                 "updated_at": session.updated_at.isoformat() + "Z",
@@ -3093,14 +3101,38 @@ def main() -> None:
             return jsonify(result), 404
         return jsonify(result)
 
-    @app.route(f"{_URL_PREFIX}/api/sessions/shared", methods=["GET"])
-    def api_sessions_shared_list():
-        """Sessions someone ELSE has shared -- the Investigations-rail
-        counterpart to the Sources tab's own-plus-shared merge.
-        """
-        from services.agentic_rag_session_service import AgenticRagSessionService
+    # -- Shared answers: every shared investigation on one Q&A-style page,
+    # instead of in everyone's session sidebar
+    # (services/prism_shared_answers_service.py).
+    @app.route(f"{_URL_PREFIX}/api/answers", methods=["GET"])
+    def api_answers_browse():
+        from services.prism_shared_answers_service import PrismSharedAnswersService, SharedAnswerError
 
-        return jsonify({"sessions": AgenticRagSessionService.list_shared_sessions(account=g.account)})
+        try:
+            page = int(request.args.get("page") or 1)
+            result = PrismSharedAnswersService.browse(
+                account=g.account,
+                query=(request.args.get("q") or "")[:200],
+                tag=(request.args.get("tag") or "")[:100],
+                sort=request.args.get("sort") or "newest",
+                page=page,
+            )
+        except (SharedAnswerError, ValueError) as exc:
+            return jsonify({"error": str(exc)}), 400
+        return jsonify(result)
+
+    @app.route(f"{_URL_PREFIX}/api/answers/<session_id>/helpful", methods=["POST"])
+    def api_answers_helpful(session_id):
+        from services.prism_shared_answers_service import PrismSharedAnswersService, SharedAnswerError
+
+        helpful = bool((request.get_json(silent=True) or {}).get("helpful"))
+        try:
+            state = PrismSharedAnswersService.set_helpful(
+                account=g.account, conversation_id=session_id, helpful=helpful
+            )
+        except SharedAnswerError as exc:
+            return jsonify({"error": str(exc)}), 400
+        return jsonify(state)
 
     @app.route(f"{_URL_PREFIX}/api/sessions/<session_id>", methods=["PATCH"])
     def api_sessions_rename(session_id):

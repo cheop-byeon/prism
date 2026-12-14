@@ -380,48 +380,6 @@ class AgenticRagSessionService:
         }
 
     @staticmethod
-    def list_shared_sessions(*, account: Account, limit: int = 30) -> list[dict]:
-        """Sessions someone ELSE has shared, visible to any account --
-        the Investigations-rail counterpart to IetfImportService.
-        list_local_source_names's own-pulls-plus-shared merge, kept as a
-        separate list here (rather than merged into list_sessions) since
-        list_sessions' cursor pagination comes straight from Dify's own
-        agentic_rag_conversations.paginate, which is hard-scoped to
-        one owning account by design -- not worth forking to inject a
-        second account's rows into the same cursor.
-        """
-        from models.ietf_agentic_session_share import IetfAgenticSessionShare
-
-        rows = (
-            db.session.query(Conversation, Account.email)
-            .join(IetfAgenticSessionShare, IetfAgenticSessionShare.conversation_id == Conversation.id)
-            .join(Account, Account.id == Conversation.from_account_id)
-            .filter(
-                IetfAgenticSessionShare.shared.is_(True),
-                Conversation.app_id == _PRISM_APP_ID,
-                Conversation.from_source == ConversationFromSource.CONSOLE,
-                Conversation.is_deleted.is_(False),
-                Conversation.from_account_id != account.id,
-            )
-            .order_by(Conversation.updated_at.desc())
-            .limit(limit)
-            .all()
-        )
-        return [
-            {
-                "id": conversation.id,
-                "title": conversation.name,
-                "updated_at": conversation.updated_at.isoformat() + "Z",  # see list_sessions' own note
-                "model_provider": conversation.model_provider,
-                "model_id": conversation.model_id,
-                "is_owner": False,
-                "shared": True,
-                "owner_email": owner_email,
-            }
-            for conversation, owner_email in rows
-        ]
-
-    @staticmethod
     def search_sessions(*, account: Account, query: str, limit: int = 30) -> list[dict]:
         """Searches session titles AND the actual query/answer text of every
         turn within them -- not just titles, since the point of searching
