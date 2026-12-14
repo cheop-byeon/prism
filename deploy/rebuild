@@ -22,6 +22,9 @@
 #   the user who invoked sudo, with that user's GitHub key.
 #   PULL=false deploy/rebuild: skips the git pull, e.g. when you've already
 #   pulled or are testing uncommitted local changes.
+#   CLEAN_BUILD=true deploy/rebuild: clears all of Docker's build cache
+#   first, for a build from scratch. Normally only cache unused for
+#   BUILD_CACHE_KEEP_HOURS (default 72) is cleared; see below.
 #   PRISM_DEPLOY_ENV=staging deploy/rebuild: loads
 #   docker-compose.staging.yaml instead of docker-compose.prism-cloud.yaml
 #   (see below). Set it once in this machine's docker/.env instead of on
@@ -122,10 +125,34 @@ if [ -f .env ]; then
   ensure_env_secret DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN
 fi
 
-echo "==> Removing stale dify-local-api:dev / dify-local-web:dev images and build cache..."
+echo "==> Removing stale dify-local-api:dev / dify-local-web:dev images..."
 docker rmi dify-local-api:dev dify-local-web:dev 2>/dev/null || true
 docker image prune -f
-docker builder prune -af   # -a: today's builds left ~11GB of cache a plain (non-`-a`) prune didn't catch
+
+# Build cache. Docker reuses a cached step only when every file that step
+# reads is unchanged, and Prism's code is copied in by the last steps of
+# both Dockerfiles, so a cached build always contains the newest code. What
+# the cache saves is the slow part: system packages and the Python and
+# Node packages, which are pinned by uv.lock and pnpm-lock.yaml and rebuilt
+# whenever those change.
+#
+# Clearing all of it every time (as this script used to, after the cache
+# once grew to ~11GB) made every deploy re-download everything: 1-3 hours,
+# and a network timeout anywhere failed the deploy. Now only cache unused
+# for BUILD_CACHE_KEEP_HOURS is cleared, which keeps disk use bounded, and
+# all of it is still cleared when CLEAN_BUILD=true or when the disk is
+# nearly full.
+free_gb="$(df -Pk /var/lib/docker 2>/dev/null | awk 'NR==2 {print int($4 / 1048576)}')"
+if [ "${CLEAN_BUILD:-false}" = true ]; then
+  echo "==> CLEAN_BUILD=true: clearing all build cache"
+  docker builder prune -af
+elif [ -n "$free_gb" ] && [ "$free_gb" -lt "${BUILD_CACHE_MIN_FREE_GB:-25}" ]; then
+  echo "==> Only ${free_gb}GB free: clearing all build cache"
+  docker builder prune -af
+else
+  echo "==> Clearing build cache unused for ${BUILD_CACHE_KEEP_HOURS:-72}h (${free_gb:-?}GB free)"
+  docker builder prune -af --filter "until=${BUILD_CACHE_KEEP_HOURS:-72}h"
+fi
 
 # api/worker/worker_beat/ietf_decision_agent_ui all build the SAME image tag
 # (dify-local-api:dev) from separate compose service entries. Building them
@@ -135,7 +162,8 @@ docker builder prune -af   # -a: today's builds left ~11GB of cache a plain (non
 # badly enough with a cold cache (every run, since this script always prunes
 # first) to corrupt the containerd snapshot extraction ("failed to Lchown
 # ... no such file or directory") on every service sharing the tag, after a
-# ~3h build each time. It's a genuine race, not deterministic -- a run could
+# ~3h build each time. (A warm cache makes the race less likely, but a
+# cache-clearing run still builds cold.) It's a genuine race, not deterministic -- a run could
 # get lucky -- but the failing conditions (cold cache + concurrent export of
 # a shared tag) recur on every single deploy as this script is written, so
 # the odds are bad often enough to be worth avoiding outright. Building one
