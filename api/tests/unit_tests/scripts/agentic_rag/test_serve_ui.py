@@ -9,6 +9,7 @@ from scripts.agentic_rag.serve_ui import (
     _SPECTRUM_PORT,
     IndexPage,
     _atlas_asset_response,
+    _enabled_social_logins,
     _is_data_admin_route,
     _load_atlas_assets,
     _public_base_url,
@@ -225,3 +226,31 @@ class TestAtlasAssets:
         _, status, _ = _atlas_asset_response("../serve_ui.py", "gzip")
 
         assert status == 404
+
+
+class TestSocialLogins:
+    @staticmethod
+    def _config(**overrides):
+        values = {
+            "ENABLE_SOCIAL_OAUTH_LOGIN": True,
+            "GITHUB_CLIENT_ID": "gh-id",
+            "GITHUB_CLIENT_SECRET": "gh-secret",
+            "GOOGLE_CLIENT_ID": None,
+            "GOOGLE_CLIENT_SECRET": None,
+        }
+        values.update(overrides)
+        return SimpleNamespace(**values)
+
+    def test_github_shown_when_configured(self):
+        assert [p for p, _, _ in _enabled_social_logins(self._config())] == ["github"]
+
+    def test_nothing_shown_while_social_sign_in_is_off(self):
+        # Dify answers 403 then, so a button would only lead to an error page.
+        assert _enabled_social_logins(self._config(ENABLE_SOCIAL_OAUTH_LOGIN=False)) == []
+
+    def test_half_configured_provider_is_hidden(self):
+        assert _enabled_social_logins(self._config(GITHUB_CLIENT_SECRET=None)) == []
+
+    def test_github_comes_before_google(self):
+        config = self._config(GOOGLE_CLIENT_ID="g-id", GOOGLE_CLIENT_SECRET="g-secret")
+        assert [p for p, _, _ in _enabled_social_logins(config)] == ["github", "google"]

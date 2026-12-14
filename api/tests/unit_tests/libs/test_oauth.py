@@ -148,16 +148,25 @@ class TestGitHubOAuth(BaseOAuthTest):
             (
                 {"id": 12345, "login": "testuser", "name": "Test User"},
                 [
-                    {"email": "secondary@example.com", "primary": False},
-                    {"email": "primary@example.com", "primary": True},
+                    {"email": "secondary@example.com", "primary": False, "verified": True},
+                    {"email": "primary@example.com", "primary": True, "verified": True},
                 ],
                 "primary@example.com",
             ),
             # User with private email (null email and name from API)
             (
                 {"id": 12345, "login": "testuser", "name": None, "email": None},
-                [{"email": "primary@example.com", "primary": True}],
+                [{"email": "primary@example.com", "primary": True, "verified": True}],
                 "primary@example.com",
+            ),
+            # Unverified primary email: the verified secondary one is used instead
+            (
+                {"id": 12345, "login": "testuser", "name": "Test User"},
+                [
+                    {"email": "victim@example.com", "primary": True, "verified": False},
+                    {"email": "mine@example.com", "primary": False, "verified": True},
+                ],
+                "mine@example.com",
             ),
             # User with only verified (non-primary) email
             (
@@ -216,6 +225,16 @@ class TestGitHubOAuth(BaseOAuthTest):
             (
                 {"id": 12345, "login": "testuser", "name": "Test User"},
                 [{"email": "secondary@example.com", "primary": False, "verified": False}],
+            ),
+            # Only an unverified primary email: never trusted for sign-in
+            (
+                {"id": 12345, "login": "testuser", "name": "Test User"},
+                [{"email": "victim@example.com", "primary": True, "verified": False}],
+            ),
+            # A primary email with no verified flag at all is not trusted either
+            (
+                {"id": 12345, "login": "testuser", "name": "Test User"},
+                [{"email": "victim@example.com", "primary": True}],
             ),
             # User with private email and no entries in emails endpoint
             (

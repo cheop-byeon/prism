@@ -388,6 +388,16 @@ _FAVICON_SVG = (Path(__file__).parent / "prism_favicon.svg").read_bytes()
 _PRISM_LOGO_EMAIL_SVG = (Path(__file__).parent / "prism_logo_email.svg").read_bytes()
 
 # Standard 4-color Google "G" mark -- used on the login page's OAuth button.
+_GITHUB_ICON_SVG = (
+    '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">'
+    '<path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37'
+    "-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33"
+    ".66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21"
+    " 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27"
+    ".82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0"
+    ' 0016 8c0-4.42-3.58-8-8-8z"/></svg>'
+)
+
 _GOOGLE_ICON_SVG = (
     '<svg viewBox="0 0 24 24">'
     '<path fill="#4285F4" d="M23.52 12.27c0-.85-.08-1.67-.22-2.45H12v4.63h6.46c-.28 1.5-1.13 2.77-2.4 3.62v3h3.88'
@@ -402,6 +412,21 @@ _GOOGLE_ICON_SVG = (
 )
 
 
+def _enabled_social_logins(config) -> list[tuple[str, str, str]]:
+    """(provider, label, icon) for each sign-in provider that will actually
+    work: social sign-in switched on (ENABLE_SOCIAL_OAUTH_LOGIN, without
+    which Dify answers 403) and the provider's client configured. GitHub
+    first."""
+    if not config.ENABLE_SOCIAL_OAUTH_LOGIN:
+        return []
+    providers = []
+    if config.GITHUB_CLIENT_ID and config.GITHUB_CLIENT_SECRET:
+        providers.append(("github", "GitHub", _GITHUB_ICON_SVG))
+    if config.GOOGLE_CLIENT_ID and config.GOOGLE_CLIENT_SECRET:
+        providers.append(("google", "Google", _GOOGLE_ICON_SVG))
+    return providers
+
+
 def _render_login_page() -> str:
     """Fills in login_template.html's two placeholders:
 
@@ -413,25 +438,24 @@ def _render_login_page() -> str:
     localhost:5001, the api container's actual published port (confirmed
     live via `docker port`).
 
-    __GOOGLE_BUTTON__: only rendered when Google OAuth is actually
-    configured (GOOGLE_CLIENT_ID/SECRET set) -- reuses Dify's real,
-    already-working /console/api/oauth/login/google flow as-is; nothing
-    OAuth-related is reimplemented here.
+    __SOCIAL_BUTTONS__: GitHub and Google sign-in buttons, only for those
+    that will work (see _enabled_social_logins). They reuse Dify's own
+    /console/api/oauth/login/<provider> flow as-is; nothing OAuth-related is
+    reimplemented here.
     """
     from configs import dify_config
 
     api_base = dify_config.CONSOLE_API_URL or "http://localhost:5001"
-    google_configured = bool(dify_config.GOOGLE_CLIENT_ID and dify_config.GOOGLE_CLIENT_SECRET)
-    google_html = (
-        f'<a class="btn-google" href="{api_base}/console/api/oauth/login/google">'
-        f"{_GOOGLE_ICON_SVG}Sign in with Google</a>"
-        '<div class="divider">or</div>'
-        if google_configured
-        else ""
+    social_html = "".join(
+        f'<a class="btn-google" data-oauth-provider="{provider}" '
+        f'href="{api_base}/console/api/oauth/login/{provider}">{icon}Sign in with {label}</a>'
+        for provider, label, icon in _enabled_social_logins(dify_config)
     )
+    if social_html:
+        social_html += '<div class="divider">or</div>'
     return (
         _LOGIN_PAGE_TEMPLATE.replace("__API_BASE__", api_base)
-        .replace("__GOOGLE_BUTTON__", google_html)
+        .replace("__SOCIAL_BUTTONS__", social_html)
         .replace("__PRISM_URL_PREFIX__", _URL_PREFIX)
     )
 
@@ -961,6 +985,13 @@ def main() -> None:
 
     @app.route(f"{_URL_PREFIX}/login", methods=["GET"])
     def login_page():
+        # Already signed in (e.g. back from GitHub, or an old tab): go on to
+        # where the sign-in was for, instead of showing the form again.
+        if _authenticate_console_request(request) is not None:
+            next_path = request.args.get("next") or ""
+            if next_path.startswith(f"{_URL_PREFIX}/oauth/authorize?"):
+                return redirect(next_path)
+            return redirect(f"{_URL_PREFIX}/")
         return _render_login_page()
 
     @app.route(f"{_URL_PREFIX}/login-hero.jpg", methods=["GET"])

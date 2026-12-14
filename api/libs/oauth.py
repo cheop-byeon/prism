@@ -211,8 +211,11 @@ class GitHubOAuth(OAuth):
     def _get_email_from_emails_endpoint(headers: dict[str, str]) -> str:
         """Fetch the best available email from GitHub's /user/emails endpoint.
 
-        Prefers the primary email, then falls back to any verified email.
-        Returns an empty string when no usable email is found.
+        Only a verified email is used: prefers the verified primary email,
+        then any other verified email. Returns an empty string when there is
+        none. Sign-in matches an existing account by email, so trusting an
+        unverified address would let anyone who adds someone else's email to
+        their GitHub account sign in as them.
         """
         try:
             email_response = _http_client.get(GitHubOAuth._EMAIL_INFO_URL, headers=headers)
@@ -222,16 +225,10 @@ class GitHubOAuth(OAuth):
             logger.warning("Failed to retrieve email from GitHub /user/emails endpoint", exc_info=True)
             return ""
 
-        primary = next((r for r in email_records if r.get("primary") is True), None)
-        if primary:
-            return primary.get("email", "")
-
-        # No primary email; try any verified email as a fallback.
-        verified = next((r for r in email_records if r.get("verified") is True), None)
-        if verified:
-            return verified.get("email", "")
-
-        return ""
+        verified = [r for r in email_records if r.get("verified") is True]
+        primary = next((r for r in verified if r.get("primary") is True), None)
+        chosen = primary or (verified[0] if verified else None)
+        return chosen.get("email", "") if chosen else ""
 
     @override
     def _transform_user_info(self, raw_info: JsonObject) -> OAuthUserInfo:

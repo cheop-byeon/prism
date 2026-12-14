@@ -18,6 +18,11 @@
 # Settings read from docker/.env:
 #   ALLOW_REGISTER            allow self-service email/password sign-up (default false)
 #   ALLOW_CREATE_WORKSPACE    give a newly registered account its own workspace (default false)
+#   ENABLE_SOCIAL_OAUTH_LOGIN allow "Sign in with GitHub" (default false)
+#   GITHUB_CLIENT_ID          the GitHub OAuth App's client ID
+#   GITHUB_CLIENT_SECRET      ...and its client secret. Keep it in docker/.env only.
+#                             The app's callback URL must be
+#                             <CONSOLE_API_URL>/console/api/oauth/authorize/github
 #   IETFDATA_SERVICE_URL      the ietfdata_service sidecar (default http://ietfdata_service:8010)
 #   IETFDATA_SERVICE_TIMEOUT  seconds (default 60)
 #   IETFDATA_LOGLEVEL         sidecar log level (default INFO)
@@ -34,6 +39,9 @@ x-prism-api-build: &prism-api-build
 x-prism-env: &prism-env
   ALLOW_REGISTER: ${ALLOW_REGISTER:-false}
   ALLOW_CREATE_WORKSPACE: ${ALLOW_CREATE_WORKSPACE:-false}
+  ENABLE_SOCIAL_OAUTH_LOGIN: ${ENABLE_SOCIAL_OAUTH_LOGIN:-false}
+  GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+  GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
   IETFDATA_SERVICE_URL: ${IETFDATA_SERVICE_URL:-http://ietfdata_service:8010}
   IETFDATA_SERVICE_TIMEOUT: ${IETFDATA_SERVICE_TIMEOUT:-60}
 
