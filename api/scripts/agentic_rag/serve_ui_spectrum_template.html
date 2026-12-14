@@ -1125,6 +1125,9 @@
   .pa-count { font-size: 12px; color: var(--po-muted); margin: 0 0 8px; }
   .pa-item { display: grid; grid-template-columns: 64px 1fr; gap: 14px; max-width: 860px; padding: 16px 4px; border-top: 1px solid var(--po-line); }
   .pa-item:last-child { border-bottom: 1px solid var(--po-line); }
+  .pa-item.is-recent { background: var(--po-tint); border-radius: 6px; transition: background 1.2s ease; }
+  .pa-back { width: auto; display: inline-flex; align-items: center; gap: 6px; margin: 0 0 10px; padding: 6px 10px 6px 8px; font-size: 13px; border: 1px solid var(--po-line); border-radius: 7px; background: var(--po-paper); color: var(--po-accent); cursor: pointer; }
+  .pa-back:hover { background: var(--po-tint); }
   .pa-stats { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; font-size: 11px; color: var(--po-muted); text-align: right; padding-top: 2px; }
   .pa-stats strong { display: block; font-size: 16px; color: var(--po-ink); font-weight: 600; }
   .pa-stats .is-voted strong { color: var(--po-accent); }
@@ -1294,6 +1297,7 @@ const IS_DATA_ADMIN = __IS_DATA_ADMIN__;</script>
          content right now -- the rail's aria-current="page" already points
          here, so the visible content must match, not default to a stub. -->
     <section class="po-page" data-page="investigation">
+      <button type="button" id="paBackBtn" class="pa-back" hidden><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Back to shared answers</button>
       <div class="po-context"><code id="poDraftBadge">(let the agent discover)</code><span id="poQuestionBadge"></span><span id="poModelBadge" class="po-pill" hidden></span><span id="poShareBadge" class="po-pill" hidden></span><button type="button" id="poHelpfulBtn" class="po-pill pa-helpfulbtn" hidden></button></div>
       <h1 class="po-invest-title" id="poInvestTitle">Ask a question about an RFC or draft</h1>
       <div id="poInvestPills" style="margin-bottom:14px;"></div>
@@ -1786,6 +1790,7 @@ function go(name) {
   if (name === 'users' && !IS_DATA_ADMIN) return;
   document.querySelectorAll('[data-page]').forEach((p) => { p.hidden = p.dataset.page !== name; });
   document.getElementById('poBreadcrumb').textContent = BREADCRUMBS[name] || '';
+  if (name !== 'investigation') paSetCameFrom(null);
   document.querySelectorAll('.po-railnav button').forEach((b) => {
     if (b.dataset.goto === name) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
@@ -1947,6 +1952,7 @@ function loadRecentInvestigations() {
 
 document.getElementById('poNewBtn').addEventListener('click', () => {
   go('investigation');
+  paSetCameFrom(null);
   currentSessionId = null;
   currentSessionIsOwner = true;
   const poShareBadgeEl = document.getElementById('poShareBadge');
@@ -2429,7 +2435,8 @@ function updateSessionUsageBar() {
   barEl.innerHTML = `Session total: ${tokens.toLocaleString()} tokens${priceStr}`;
 }
 
-function openSession(id) {
+function openSession(id, opts) {
+  const fromAnswers = Boolean(opts && opts.fromAnswers);
   fetch(`${PRISM_PREFIX}/api/sessions/${id}`).then((r) => r.json()).then((data) => {
     if (data.error) throw new Error(data.error);
     currentSessionId = data.id;
@@ -2551,6 +2558,7 @@ function openSession(id) {
     }
     go('investigation');
     view('findings');
+    paSetCameFrom(fromAnswers ? data.id : null);
     loadSessionList();
   }).catch(() => {
     document.getElementById('poConversation').innerHTML = '<div class="po-error">Couldn’t load that session.</div>';
@@ -6343,6 +6351,7 @@ function loadAnswersPage() {
       listEl.innerHTML = `<p class="corpora-hint">${filters ? 'Nothing matches. Try other words or clear the tag.' : 'Nothing shared yet. Share one of your own investigations from the left sidebar.'}</p>`;
     } else {
       listEl.innerHTML = data.answers.map(paRenderItem).join('');
+      paRevealRecent();
     }
     const pages = Math.max(1, Math.ceil(data.total / data.page_size));
     document.getElementById('paPager').innerHTML = pages > 1
@@ -6366,7 +6375,7 @@ document.querySelector('[data-page="answers"]').addEventListener('click', (e) =>
     return;
   }
   const openBtn = e.target.closest('[data-pa-open]');
-  if (openBtn) { openSession(openBtn.dataset.paOpen); return; }
+  if (openBtn) { openSession(openBtn.dataset.paOpen, { fromAnswers: true }); return; }
   const pageBtn = e.target.closest('[data-pa-page]');
   if (pageBtn && !pageBtn.disabled) {
     paState.page = Number(pageBtn.dataset.paPage);
@@ -6374,6 +6383,52 @@ document.querySelector('[data-page="answers"]').addEventListener('click', (e) =>
     document.querySelector('[data-page="answers"]').scrollIntoView({ block: 'start' });
   }
 });
+// Coming back from a shared investigation. Opening one from the list used
+// to leave you on Investigations with no way back but clicking "Shared
+// answers" in the rail again, which also lost your place. Now the session
+// shows "Back to shared answers", the rail keeps "Shared answers"
+// highlighted, and the browser's own back button (or back gesture on a
+// phone) does the same. The list keeps its search, tag, sort and page
+// (paState), and scrolls back to the one you opened.
+let paCameFromId = null;     // the shared session opened from the list, while it's on screen
+let paRecentId = null;       // the one to bring back into view on the list
+function paSetCameFrom(id) {
+  const wasOpen = paCameFromId !== null;
+  paCameFromId = id;
+  document.getElementById('paBackBtn').hidden = !id;
+  if (!id) return;
+  paRecentId = id;
+  document.getElementById('poBreadcrumb').textContent = 'Research / Shared answers';
+  document.querySelectorAll('.po-railnav button').forEach((b) => {
+    if (b.dataset.goto === 'answers') b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
+  // One history entry per visit from the list, not per reopen, so Back
+  // always lands on the list.
+  if (!wasOpen) history.pushState({ prismAnswersSession: id }, '');
+}
+function paRevealRecent() {
+  if (!paRecentId) return;
+  const btn = document.querySelector(`[data-pa-open="${CSS.escape(paRecentId)}"]`);
+  paRecentId = null;
+  if (!btn) return;
+  const item = btn.closest('.pa-item');
+  item.scrollIntoView({ block: 'center' });
+  item.classList.add('is-recent');
+  setTimeout(() => item.classList.remove('is-recent'), 1500);
+}
+function paBackToList() {
+  if (!paCameFromId) return;
+  go('answers');
+}
+document.getElementById('paBackBtn').addEventListener('click', () => {
+  // Undo our own history entry, so the browser's history stays as it was;
+  // popstate below then shows the list.
+  if (history.state && history.state.prismAnswersSession) history.back();
+  else paBackToList();
+});
+window.addEventListener('popstate', () => paBackToList());
+
 // The "Helpful" pill beside a shared investigation's title. Others can
 // toggle it; the owner sees the count only.
 function paRenderHelpful(sessionId, helpful, isOwner) {
