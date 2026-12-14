@@ -98,6 +98,7 @@
   }
   .btn-google:hover { border-color: var(--text-quaternary); }
   .btn-google svg { width: 16px; height: 16px; flex-shrink: 0; }
+  .btn-google + .btn-google { margin-top: 10px; }
   .divider {
     display: flex; align-items: center; gap: 10px; margin: 18px 0 4px;
     color: var(--text-quaternary); font-size: var(--text-xs);
@@ -187,7 +188,7 @@
       <h2 id="cardTitle">Welcome back</h2>
       <p class="form-sub" id="cardSub">Sign in to continue to Prism</p>
 
-      __GOOGLE_BUTTON__
+      __SOCIAL_BUTTONS__
 
       <form id="loginForm">
         <label for="email">Email</label>
@@ -320,6 +321,18 @@ const AFTER_LOGIN = (() => {
   const next = new URLSearchParams(window.location.search).get('next') || '';
   return next.startsWith(`${PRISM_PREFIX}/oauth/authorize?`) ? next : `${PRISM_PREFIX}/`;
 })();
+// GitHub/Google sign-in runs through Dify's console API, which sends the
+// browser back to this redirect_url afterwards. Only behind nginx (a URL
+// prefix), where the API and Prism share one origin and a relative path
+// lands back in Prism; locally the API is a different port, so Dify's own
+// default (its console) is left alone.
+if (PRISM_PREFIX) {
+  document.querySelectorAll('[data-oauth-provider]').forEach((a) => {
+    const url = new URL(a.href, window.location.href);
+    url.searchParams.set('redirect_url', AFTER_LOGIN);
+    a.href = url.toString();
+  });
+}
 
 const form = document.getElementById('loginForm');
 const errorBox = document.getElementById('errorBox');

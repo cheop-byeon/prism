@@ -47,6 +47,11 @@ services:
     environment:
       <<: *cloud-urls
       PRISM_URL_PREFIX: /prism
+      # The login page shows "Sign in with GitHub" only when these are set
+      # (from docker/.env, as for the api in docker-compose.prism.yaml).
+      ENABLE_SOCIAL_OAUTH_LOGIN: ${ENABLE_SOCIAL_OAUTH_LOGIN:-false}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
 
   api:
     environment: *cloud-urls
