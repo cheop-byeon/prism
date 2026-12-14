@@ -23,6 +23,9 @@
 #   GITHUB_CLIENT_SECRET      ...and its client secret. Keep it in docker/.env only.
 #                             The app's callback URL must be
 #                             <CONSOLE_API_URL>/console/api/oauth/authorize/github
+#   GOOGLE_CLIENT_ID/SECRET   "Sign in with Google", on the servers; passed through
+#                             in docker-compose.prism-cloud.yaml/staging.yaml.
+#                             Redirect URI: <CONSOLE_API_URL>/console/api/oauth/authorize/google
 #   OIDC_ISSUER               an OpenID Connect provider for "Sign in with ...",
 #                             e.g. https://auth.dataporten.no for Feide
 #   OIDC_CLIENT_ID            ...its client ID
