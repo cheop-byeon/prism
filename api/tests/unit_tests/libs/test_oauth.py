@@ -4,7 +4,15 @@ from unittest.mock import MagicMock, patch
 import httpx
 import pytest
 
-from libs.oauth import GitHubOAuth, GoogleOAuth, OAuth, OAuthUserInfo, decode_oauth_state, encode_oauth_state
+from libs.oauth import (
+    GitHubOAuth,
+    GoogleOAuth,
+    OAuth,
+    OAuthUserInfo,
+    OIDCOAuth,
+    decode_oauth_state,
+    encode_oauth_state,
+)
 
 
 def test_oauth_base_methods_raise_not_implemented() -> None:
@@ -379,7 +387,9 @@ class TestGoogleOAuth(BaseOAuthTest):
         ("user_data", "expected_name"),
         [
             ({"sub": "123", "email": "test@example.com", "email_verified": True}, ""),
-            ({"sub": "123", "email": "test@example.com", "name": "Test User"}, ""),  # Always returns empty string
+            # Always returns empty string
+            ({"sub": "123", "email": "test@example.com", "name": "Test User", "email_verified": True}, ""),
+            ({"sub": "123", "email": "test@example.com", "email_verified": "true"}, ""),
         ],
     )
     @patch("libs.oauth._http_client.get", autospec=True)
@@ -395,6 +405,17 @@ class TestGoogleOAuth(BaseOAuthTest):
         assert user_info.email == user_data["email"]
 
         mock_get.assert_called_once_with(oauth._USER_INFO_URL, headers={"Authorization": "Bearer test_token"})
+
+    @pytest.mark.parametrize("verified", [False, "false", None])
+    @patch("libs.oauth._http_client.get", autospec=True)
+    def test_unverified_email_never_signs_in(self, mock_get: MagicMock, oauth: GoogleOAuth, verified: object) -> None:
+        user_data: dict[str, object] = {"sub": "123", "email": "victim@example.com"}
+        if verified is not None:
+            user_data["email_verified"] = verified
+        mock_get.return_value = httpx.Response(200, json=user_data, request=httpx.Request("GET", oauth._USER_INFO_URL))
+
+        with pytest.raises(ValueError, match="isn't verified"):
+            oauth.get_user_info("test_token")
 
     @pytest.mark.parametrize(
         "exception_type",
@@ -439,3 +460,89 @@ class TestOAuthUserInfo:
         assert user_info.id == user_data["id"]
         assert user_info.name == user_data["name"]
         assert user_info.email == user_data["email"]
+
+
+class TestOIDCOAuth:
+    ISSUER = "https://auth.dataporten.no"
+    DISCOVERY = {
+        "issuer": ISSUER,
+        "authorization_endpoint": f"{ISSUER}/oauth/authorization",
+        "token_endpoint": f"{ISSUER}/oauth/token",
+        "userinfo_endpoint": f"{ISSUER}/openid/userinfo",
+    }
+
+    @pytest.fixture
+    def oauth(self) -> OIDCOAuth:
+        return OIDCOAuth(
+            "cid", "secret", "https://prism.example/console/api/oauth/authorize/oidc", self.ISSUER + "/", "Feide"
+        )
+
+    def _response(self, url: str, body: dict[str, object]) -> httpx.Response:
+        return httpx.Response(200, json=body, request=httpx.Request("GET", url))
+
+    @patch("libs.oauth._http_client.get", autospec=True)
+    def test_authorization_url_comes_from_discovery(self, mock_get: MagicMock, oauth: OIDCOAuth) -> None:
+        mock_get.return_value = self._response(f"{self.ISSUER}/.well-known/openid-configuration", self.DISCOVERY)
+
+        url = oauth.get_authorization_url(redirect_url="/prism/")
+        parsed = urllib.parse.urlparse(url)
+        params = urllib.parse.parse_qs(parsed.query)
+
+        assert url.startswith(f"{self.ISSUER}/oauth/authorization?")
+        assert params["scope"] == ["openid email profile"]
+        assert params["redirect_uri"] == ["https://prism.example/console/api/oauth/authorize/oidc"]
+        assert decode_oauth_state(params["state"][0]) == {"redirect_url": "/prism/"}
+        oauth.get_authorization_url()
+        mock_get.assert_called_once()  # discovery is fetched once
+
+    @pytest.mark.parametrize(
+        "document",
+        [
+            {**DISCOVERY, "issuer": "https://evil.example"},
+            {**DISCOVERY, "token_endpoint": "http://auth.dataporten.no/oauth/token"},
+            {key: value for key, value in DISCOVERY.items() if key != "userinfo_endpoint"},
+        ],
+    )
+    @patch("libs.oauth._http_client.get", autospec=True)
+    def test_untrustworthy_discovery_is_refused(
+        self, mock_get: MagicMock, oauth: OIDCOAuth, document: dict[str, str]
+    ) -> None:
+        mock_get.return_value = self._response(f"{self.ISSUER}/.well-known/openid-configuration", document)
+        with pytest.raises(ValueError, match="discovery document"):
+            oauth.get_authorization_url()
+
+    @patch("libs.oauth._http_client.post", autospec=True)
+    @patch("libs.oauth._http_client.get", autospec=True)
+    def test_token_exchange(self, mock_get: MagicMock, mock_post: MagicMock, oauth: OIDCOAuth) -> None:
+        mock_get.return_value = self._response(f"{self.ISSUER}/.well-known/openid-configuration", self.DISCOVERY)
+        mock_post.return_value = httpx.Response(200, json={"access_token": "tok"})
+
+        assert oauth.get_access_token("the-code") == "tok"
+        assert mock_post.call_args.args[0] == f"{self.ISSUER}/oauth/token"
+        assert mock_post.call_args.kwargs["data"]["client_secret"] == "secret"
+
+    @pytest.mark.parametrize(
+        ("userinfo", "expected"),
+        [
+            ({"sub": "u1", "email": "kari@uio.no", "email_verified": True, "name": "Kari Nordmann"}, "kari@uio.no"),
+            ({"sub": "u1", "email": " kari@uio.no ", "email_verified": "true"}, "kari@uio.no"),
+            ({"sub": "u1", "email": "kari@uio.no", "email_verified": False}, None),
+            ({"sub": "u1", "email": "kari@uio.no"}, None),
+            ({"sub": "u1", "email_verified": True}, None),
+        ],
+    )
+    @patch("libs.oauth._http_client.get", autospec=True)
+    def test_only_verified_emails_sign_in(
+        self, mock_get: MagicMock, oauth: OIDCOAuth, userinfo: dict[str, object], expected: str | None
+    ) -> None:
+        mock_get.side_effect = [
+            self._response(f"{self.ISSUER}/.well-known/openid-configuration", self.DISCOVERY),
+            self._response(f"{self.ISSUER}/openid/userinfo", userinfo),
+        ]
+        if expected is None:
+            with pytest.raises(ValueError, match="email address"):
+                oauth.get_user_info("tok")
+            return
+        info = oauth.get_user_info("tok")
+        assert (info.id, info.email) == ("u1", expected)
+        assert info.name == (userinfo.get("name") or "")

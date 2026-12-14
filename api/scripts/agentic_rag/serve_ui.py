@@ -38,6 +38,7 @@ Then open http://localhost:8765/ (or whatever port is mapped).
 
 import gzip
 import hashlib
+import html
 import os
 import re
 import sys
@@ -388,6 +389,14 @@ _FAVICON_SVG = (Path(__file__).parent / "prism_favicon.svg").read_bytes()
 _PRISM_LOGO_EMAIL_SVG = (Path(__file__).parent / "prism_logo_email.svg").read_bytes()
 
 # Standard 4-color Google "G" mark -- used on the login page's OAuth button.
+# A neutral "institution" icon for the OpenID Connect button (Feide), rather
+# than any organisation's logo.
+_INSTITUTION_ICON_SVG = (
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><path d="M3 9l9-5 9 5"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/>'
+    '<path d="M3 20h18"/></svg>'
+)
+
 _GITHUB_ICON_SVG = (
     '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">'
     '<path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37'
@@ -415,11 +424,14 @@ _GOOGLE_ICON_SVG = (
 def _enabled_social_logins(config) -> list[tuple[str, str, str]]:
     """(provider, label, icon) for each sign-in provider that will actually
     work: social sign-in switched on (ENABLE_SOCIAL_OAUTH_LOGIN, without
-    which Dify answers 403) and the provider's client configured. GitHub
-    first."""
+    which Dify answers 403) and the provider's client configured. The
+    OpenID Connect provider (Feide, for UiO and Norwegian universities)
+    first, then GitHub, then Google."""
     if not config.ENABLE_SOCIAL_OAUTH_LOGIN:
         return []
     providers = []
+    if config.OIDC_ISSUER and config.OIDC_CLIENT_ID and config.OIDC_CLIENT_SECRET:
+        providers.append(("oidc", html.escape(config.OIDC_LABEL or "Feide"), _INSTITUTION_ICON_SVG))
     if config.GITHUB_CLIENT_ID and config.GITHUB_CLIENT_SECRET:
         providers.append(("github", "GitHub", _GITHUB_ICON_SVG))
     if config.GOOGLE_CLIENT_ID and config.GOOGLE_CLIENT_SECRET:

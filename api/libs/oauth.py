@@ -53,6 +53,14 @@ class GitHubRawUserInfo(TypedDict):
 class GoogleRawUserInfo(TypedDict):
     sub: str
     email: str
+    email_verified: NotRequired[bool | str]
+
+
+class OIDCRawUserInfo(TypedDict):
+    sub: str
+    email: NotRequired[str]
+    email_verified: NotRequired[bool | str]
+    name: NotRequired[str]
 
 
 ACCESS_TOKEN_RESPONSE_ADAPTER = TypeAdapter(AccessTokenResponse)
@@ -60,6 +68,13 @@ OAUTH_STATE_ADAPTER = TypeAdapter(OAuthState)
 GITHUB_RAW_USER_INFO_ADAPTER = TypeAdapter(GitHubRawUserInfo)
 GITHUB_EMAIL_RECORDS_ADAPTER = TypeAdapter(list[GitHubEmailRecord])
 GOOGLE_RAW_USER_INFO_ADAPTER = TypeAdapter(GoogleRawUserInfo)
+OIDC_RAW_USER_INFO_ADAPTER = TypeAdapter(OIDCRawUserInfo)
+
+
+def _is_verified(flag: object) -> bool:
+    """An OpenID Connect email_verified claim. Some providers send the
+    string "true" rather than a JSON boolean."""
+    return flag is True or (isinstance(flag, str) and flag.lower() == "true")
 
 
 @dataclass
@@ -304,4 +319,109 @@ class GoogleOAuth(OAuth):
     @override
     def _transform_user_info(self, raw_info: JsonObject) -> OAuthUserInfo:
         payload = GOOGLE_RAW_USER_INFO_ADAPTER.validate_python(raw_info)
+        # Sign-in matches existing accounts by email, so an address Google
+        # hasn't verified (possible for Google accounts on non-Gmail
+        # addresses) must not sign anyone in.
+        if not _is_verified(payload.get("email_verified")):
+            raise ValueError("Your Google account's email address isn't verified. Verify it with Google and try again.")
         return OAuthUserInfo(id=str(payload["sub"]), name="", email=payload["email"])
+
+
+class OIDCOAuth(OAuth):
+    """Any OpenID Connect provider, found through its discovery document,
+    e.g. Feide (https://auth.dataporten.no), Norway's sign-in for education
+    and research.
+
+    Confidential client (client_secret_post), authorization code flow,
+    scopes openid, email and profile. Like Google and GitHub, only an email
+    the provider marks as verified (email_verified) signs anyone in, since
+    sign-in matches existing accounts by email.
+    """
+
+    _SCOPE = "openid email profile"
+
+    def __init__(
+        self, client_id: str, client_secret: str, redirect_uri: str, issuer: str, label: str = "OpenID Connect"
+    ):
+        super().__init__(client_id, client_secret, redirect_uri)
+        self.issuer = issuer.rstrip("/")
+        self.label = label
+        self._discovery: dict[str, str] | None = None
+
+    def _endpoints(self) -> dict[str, str]:
+        """authorization_endpoint, token_endpoint and userinfo_endpoint from
+        the issuer's discovery document, fetched once."""
+        if self._discovery is None:
+            response = _http_client.get(f"{self.issuer}/.well-known/openid-configuration")
+            response.raise_for_status()
+            document = _json_object(response)
+            if str(document.get("issuer", "")).rstrip("/") != self.issuer:
+                raise ValueError(f"{self.label}'s discovery document names a different issuer.")
+            endpoints = {}
+            for key in ("authorization_endpoint", "token_endpoint", "userinfo_endpoint"):
+                value = document.get(key)
+                if not isinstance(value, str) or not value.startswith("https://"):
+                    raise ValueError(f"{self.label}'s discovery document has no https {key}.")
+                endpoints[key] = value
+            self._discovery = endpoints
+        return self._discovery
+
+    @override
+    def get_authorization_url(
+        self,
+        invite_token: str | None = None,
+        timezone: str | None = None,
+        language: str | None = None,
+        redirect_url: str | None = None,
+    ) -> str:
+        params = {
+            "client_id": self.client_id,
+            "response_type": "code",
+            "redirect_uri": self.redirect_uri,
+            "scope": self._SCOPE,
+        }
+        state = encode_oauth_state(
+            invite_token=invite_token,
+            timezone=timezone,
+            language=language,
+            redirect_url=redirect_url,
+        )
+        if state:
+            params["state"] = state
+        return f"{self._endpoints()['authorization_endpoint']}?{urllib.parse.urlencode(params)}"
+
+    @override
+    def get_access_token(self, code: str) -> str:
+        data = {
+            "client_id": self.client_id,
+            "client_secret": self.client_secret,
+            "code": code,
+            "grant_type": "authorization_code",
+            "redirect_uri": self.redirect_uri,
+        }
+        response = _http_client.post(
+            self._endpoints()["token_endpoint"], data=data, headers={"Accept": "application/json"}
+        )
+        response_json = ACCESS_TOKEN_RESPONSE_ADAPTER.validate_python(_json_object(response))
+        access_token = response_json.get("access_token")
+        if not access_token:
+            raise ValueError(f"{self.label} sign-in failed: no access token.")
+        return access_token
+
+    @override
+    def get_raw_user_info(self, token: str) -> JsonObject:
+        response = _http_client.get(
+            self._endpoints()["userinfo_endpoint"], headers={"Authorization": f"Bearer {token}"}
+        )
+        response.raise_for_status()
+        return _json_object(response)
+
+    @override
+    def _transform_user_info(self, raw_info: JsonObject) -> OAuthUserInfo:
+        payload = OIDC_RAW_USER_INFO_ADAPTER.validate_python(raw_info)
+        email = (payload.get("email") or "").strip()
+        if not email:
+            raise ValueError(f"{self.label} didn't share an email address, which Prism needs to sign you in.")
+        if not _is_verified(payload.get("email_verified")):
+            raise ValueError(f"Your email address at {self.label} isn't verified, so it can't be used to sign in.")
+        return OAuthUserInfo(id=str(payload["sub"]), name=str(payload.get("name") or ""), email=email)

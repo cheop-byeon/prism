@@ -3,6 +3,14 @@
 # instead of production's https://prism.uiocloud.no. Never load both files
 # together: prism-cloud.yaml would point staging's browser traffic at the
 # production API.
+# "Sign in with Google": a Google OAuth client from docker/.env (the secret
+# lives only there). Set here, for the servers, and not in
+# docker-compose.prism.yaml, where an unset variable would blank a
+# developer's own Google client in their local override.
+x-google-login: &google-login
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+
 x-staging-urls: &staging-urls
   CONSOLE_API_URL: https://staging.prism.uiocloud.no
   CONSOLE_WEB_URL: https://staging.prism.uiocloud.no
@@ -13,22 +21,29 @@ x-staging-urls: &staging-urls
 services:
   ietf_decision_agent_ui:
     environment:
-      <<: *staging-urls
+      <<: [*staging-urls, *google-login]
       PRISM_URL_PREFIX: /prism
-      # The login page shows "Sign in with GitHub" only when these are set
-      # (from docker/.env, as for the api in docker-compose.prism.yaml).
+      # The login page shows "Sign in with Feide/GitHub" only when these are
+      # set (from docker/.env, as for the api in docker-compose.prism.yaml).
       ENABLE_SOCIAL_OAUTH_LOGIN: ${ENABLE_SOCIAL_OAUTH_LOGIN:-false}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_LABEL: ${OIDC_LABEL:-Feide}
 
   api:
-    environment: *staging-urls
+    environment:
+      <<: [*staging-urls, *google-login]
 
   worker:
-    environment: *staging-urls
+    environment:
+      <<: [*staging-urls, *google-login]
 
   worker_beat:
-    environment: *staging-urls
+    environment:
+      <<: [*staging-urls, *google-login]
 
   web:
     environment:

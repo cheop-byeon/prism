@@ -237,6 +237,10 @@ class TestSocialLogins:
             "GITHUB_CLIENT_SECRET": "gh-secret",
             "GOOGLE_CLIENT_ID": None,
             "GOOGLE_CLIENT_SECRET": None,
+            "OIDC_ISSUER": None,
+            "OIDC_CLIENT_ID": None,
+            "OIDC_CLIENT_SECRET": None,
+            "OIDC_LABEL": "Feide",
         }
         values.update(overrides)
         return SimpleNamespace(**values)
@@ -254,3 +258,16 @@ class TestSocialLogins:
     def test_github_comes_before_google(self):
         config = self._config(GOOGLE_CLIENT_ID="g-id", GOOGLE_CLIENT_SECRET="g-secret")
         assert [p for p, _, _ in _enabled_social_logins(config)] == ["github", "google"]
+
+    def test_feide_comes_first_with_its_label(self):
+        config = self._config(OIDC_ISSUER="https://auth.dataporten.no", OIDC_CLIENT_ID="a", OIDC_CLIENT_SECRET="b")
+        assert [(p, label) for p, label, _ in _enabled_social_logins(config)][:2] == [
+            ("oidc", "Feide"),
+            ("github", "GitHub"),
+        ]
+
+    def test_label_is_escaped(self):
+        config = self._config(
+            OIDC_ISSUER="https://idp.example", OIDC_CLIENT_ID="a", OIDC_CLIENT_SECRET="b", OIDC_LABEL="<b>x</b>"
+        )
+        assert _enabled_social_logins(config)[0][1] == "&lt;b&gt;x&lt;/b&gt;"
