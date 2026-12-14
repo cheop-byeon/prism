@@ -203,6 +203,7 @@ from .oauth import DatasourceOauthParamConfig, DatasourceProvider, OAuthAccessTo
 from .onboarding import AccountStepByStepTourState
 from .personal_access_token import PersonalAccessToken
 from .prism_access_token import PrismAccessToken
+from .prism_answer_vote import PrismAnswerVote
 from .prism_mcp_call import PrismMcpCall
 from .prism_oauth import PrismOAuthClient, PrismOAuthCode, PrismOAuthGrant
 from .provider import (
@@ -441,6 +442,7 @@ __all__ = [
     "PersonalAccessToken",
     "PinnedConversation",
     "PrismAccessToken",
+    "PrismAnswerVote",
     "PrismMcpCall",
     "PrismOAuthClient",
     "PrismOAuthCode",
