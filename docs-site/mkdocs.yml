@@ -1,0 +1,57 @@
+site_name: Prism docs
+site_description: How to use Prism, the research assistant for IETF standards
+site_url: https://prism.uiocloud.no/docs/
+repo_url: https://github.com/cheop-byeon/prism
+edit_uri: edit/main/docs-site/docs/
+copyright: Prism, University of Oslo
+
+theme:
+  name: material
+  language: en
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: deep purple
+      accent: deep purple
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: deep purple
+      accent: deep purple
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.sections
+    - navigation.footer
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.action.edit
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Set up your model: set-up-your-model.md
+  - Asking good questions: asking-good-questions.md
+  - Connect an AI assistant:
+      - Overview: assistants/index.md
+      - Claude (sign in): assistants/claude-connector.md
+      - Claude Code, VS Code, Cursor: assistants/editors.md
+  - Troubleshooting and FAQ: troubleshooting.md
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.keys
