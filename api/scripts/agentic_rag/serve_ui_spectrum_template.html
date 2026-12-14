@@ -14,6 +14,9 @@
   try {
     var t = localStorage.getItem('prism.theme');
     if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-po-theme', t);
+    // Same for a hidden sidebar (see setRailCollapsed), so it doesn't
+    // flash open on every page load.
+    if (localStorage.getItem('prism.railCollapsed') === '1') document.documentElement.setAttribute('data-po-rail', 'collapsed');
   } catch (e) {}
 })();
 </script>
@@ -68,6 +71,32 @@
   button { cursor: pointer; border: 0; }
 
   .po-shell { display: flex; height: 100vh; height: 100dvh; }
+
+  /* Scrollbars: thin, in the theme's own colours, instead of the browser's
+     wide grey ones. Firefox and Chrome use the standard properties; Safari
+     uses the ::-webkit-scrollbar rules (Chrome ignores those once the
+     standard ones are set). */
+  html { --po-scroll: color-mix(in srgb, var(--po-muted) 40%, transparent); --po-scroll-hover: color-mix(in srgb, var(--po-muted) 70%, transparent); }
+  * { scrollbar-width: thin; scrollbar-color: var(--po-scroll) transparent; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--po-scroll); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
+  ::-webkit-scrollbar-thumb:hover { background-color: var(--po-scroll-hover); }
+  ::-webkit-scrollbar-corner { background: transparent; }
+
+  /* Collapsible sidebar (wider screens; phones keep the drawer below).
+     The rail slides out to the left rather than squeezing, so its contents
+     don't reflow on the way; the page takes the freed width. */
+  @media (min-width: 861px) {
+    .po-rail { transition: margin-left 0.2s ease, visibility 0s linear 0s; }
+    html[data-po-rail="collapsed"] .po-rail {
+      margin-left: -320px; visibility: hidden;
+      transition: margin-left 0.2s ease, visibility 0s linear 0.2s;
+    }
+  }
+  @media (min-width: 861px) and (prefers-reduced-motion: reduce) {
+    .po-rail, html[data-po-rail="collapsed"] .po-rail { transition: none; }
+  }
 
   /* Rail -- brand, one primary action, the 4 workspace pages, then real
      session continuity (mockup's "PINNED INVESTIGATION" caption/button,
@@ -177,10 +206,15 @@
   /* Only shown below the phone/tablet breakpoint, where the rail becomes
      an off-canvas drawer (see the max-width: 860px block at the end). */
   .po-menubtn {
-    display: none; align-items: center; justify-content: center; flex-shrink: 0;
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
     width: 36px; height: 36px; margin-left: -8px; background: transparent; color: var(--po-ink); border-radius: 7px;
   }
   .po-menubtn:hover { background: var(--po-soft); }
+  .po-menubtn .po-icon-drawer { display: none; }
+  @media (max-width: 860px) {
+    .po-menubtn .po-icon-drawer { display: block; }
+    .po-menubtn .po-icon-sidebar { display: none; }
+  }
   .po-railbackdrop { display: none; }
 
   /* Capped-width column, centered -- but a wider cap than before, so the
@@ -1226,7 +1260,8 @@ const IS_DATA_ADMIN = __IS_DATA_ADMIN__;</script>
     <header class="po-top">
       <div class="po-topleft">
         <button type="button" class="po-menubtn" id="poMenuBtn" aria-label="Open menu" aria-controls="poRail" aria-expanded="false">
-          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <svg class="po-icon-drawer" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <svg class="po-icon-sidebar" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 4v16" stroke="currentColor" stroke-width="1.8"/></svg>
         </button>
         <span id="poBreadcrumb">Investigations</span>
       </div>
@@ -1818,9 +1853,48 @@ const poMenuBtnEl = document.getElementById('poMenuBtn');
 const poRailMedia = window.matchMedia('(max-width: 860px)');
 function setRailOpen(open) {
   poShellEl.classList.toggle('rail-open', open);
-  poMenuBtnEl.setAttribute('aria-expanded', String(open));
+  syncMenuBtn();
 }
-poMenuBtnEl.addEventListener('click', () => setRailOpen(!poShellEl.classList.contains('rail-open')));
+// Wider screens: the same button hides and shows the sidebar, remembered
+// across visits (prism.railCollapsed; applied before first paint in the
+// <head> script). Ctrl+\ or Cmd+\ does the same.
+const RAIL_KEY = 'prism.railCollapsed';
+function railCollapsed() { return document.documentElement.getAttribute('data-po-rail') === 'collapsed'; }
+function setRailCollapsed(collapsed) {
+  if (collapsed) document.documentElement.setAttribute('data-po-rail', 'collapsed');
+  else document.documentElement.removeAttribute('data-po-rail');
+  try {
+    if (collapsed) localStorage.setItem(RAIL_KEY, '1');
+    else localStorage.removeItem(RAIL_KEY);
+  } catch (e) { /* private mode: just not remembered */ }
+  syncMenuBtn();
+  // Charts and the RFC graph size themselves on resize; tell them once the
+  // slide has finished.
+  setTimeout(() => window.dispatchEvent(new Event('resize')), 220);
+}
+function syncMenuBtn() {
+  if (poRailMedia.matches) {
+    const open = poShellEl.classList.contains('rail-open');
+    poMenuBtnEl.setAttribute('aria-expanded', String(open));
+    poMenuBtnEl.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+    poMenuBtnEl.title = '';
+  } else {
+    const shown = !railCollapsed();
+    poMenuBtnEl.setAttribute('aria-expanded', String(shown));
+    poMenuBtnEl.setAttribute('aria-label', shown ? 'Hide sidebar' : 'Show sidebar');
+    poMenuBtnEl.title = `${shown ? 'Hide' : 'Show'} sidebar (${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+'}\\)`;
+  }
+}
+poMenuBtnEl.addEventListener('click', () => {
+  if (poRailMedia.matches) setRailOpen(!poShellEl.classList.contains('rail-open'));
+  else setRailCollapsed(!railCollapsed());
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === '\\' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !poRailMedia.matches) {
+    e.preventDefault();
+    setRailCollapsed(!railCollapsed());
+  }
+});
 document.getElementById('poRailBackdrop').addEventListener('click', () => setRailOpen(false));
 document.getElementById('poRail').addEventListener('click', (e) => {
   if (!poRailMedia.matches) return;
@@ -1830,7 +1904,8 @@ document.getElementById('poRail').addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && poShellEl.classList.contains('rail-open')) setRailOpen(false);
 });
-poRailMedia.addEventListener('change', (e) => { if (!e.matches) setRailOpen(false); });
+poRailMedia.addEventListener('change', (e) => { if (!e.matches) setRailOpen(false); else syncMenuBtn(); });
+syncMenuBtn();
 
 function view(name) {
   document.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== name; });
