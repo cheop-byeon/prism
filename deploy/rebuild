@@ -142,7 +142,12 @@ docker image prune -f
 # for BUILD_CACHE_KEEP_HOURS is cleared, which keeps disk use bounded, and
 # all of it is still cleared when CLEAN_BUILD=true or when the disk is
 # nearly full.
-free_gb="$(df -Pk /var/lib/docker 2>/dev/null | awk 'NR==2 {print int($4 / 1048576)}')"
+# Free space where Docker keeps its data. Never fatal: under `set -e` with
+# pipefail, a failing df here (e.g. a data root that isn't
+# /var/lib/docker) aborted the whole deploy. Unknown free space just means
+# the normal, filtered cleanup.
+docker_root="$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || true)"
+free_gb="$(df -Pk "${docker_root:-/var/lib/docker}" 2>/dev/null | awk 'NR==2 {print int($4 / 1048576)}' || true)"
 if [ "${CLEAN_BUILD:-false}" = true ]; then
   echo "==> CLEAN_BUILD=true: clearing all build cache"
   docker builder prune -af
