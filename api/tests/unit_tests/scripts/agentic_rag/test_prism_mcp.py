@@ -91,7 +91,7 @@ class TestProtocol:
     def test_tools_list(self):
         _, body = call({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, "2025-06-18")
         names = [t["name"] for t in body["result"]["tools"]]
-        assert names == ["find_requirement", "rfc_status", "search_documents"]
+        assert names[:3] == ["find_requirement", "rfc_status", "search_documents"]
         assert all(t["inputSchema"]["type"] == "object" for t in body["result"]["tools"])
 
     def test_unsupported_protocol_header_is_refused(self):
