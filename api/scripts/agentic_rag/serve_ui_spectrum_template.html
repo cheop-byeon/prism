@@ -1622,9 +1622,17 @@ const IS_DATA_ADMIN = __IS_DATA_ADMIN__;</script>
     <section class="po-page" data-page="connect" hidden>
       <div class="po-eyebrow">Operations / Connect an assistant</div>
       <div class="pm-pagehead"><div><h1 class="po-title">Use Prism from your editor.</h1><p>Claude Code, VS Code, Cursor or Claude Desktop can look things up in Prism while you work.</p></div></div>
-      <p class="pc-intro">Your assistant calls Prism to find exact spec passages, check whether an RFC is still current, search drafts and working-group mail, and investigate why a working group made a decision. Its own model writes the answer, so these lookups use none of your model credits in Prism. Each assistant needs an access token, which works only for these read-only lookups.</p>
+      <p class="pc-intro">Your assistant calls Prism to find exact spec passages, check whether an RFC is still current, search drafts and working-group mail, and investigate why a working group made a decision. Its own model writes the answer, so these lookups use none of your model credits in Prism. Everything it can do is read-only.</p>
       <div class="pc-card">
-        <h2>Create a token</h2>
+        <h2>Connect by signing in</h2>
+        <p class="pc-hint">For Claude on the web, desktop or phone: open <strong>Settings &gt; Connectors &gt; Add custom connector</strong>, name it Prism and paste this address. Claude sends you to Prism to sign in and allow it. Other assistants that support sign-in for MCP servers work the same way.</p>
+        <div class="pc-code"><pre id="pcMcpUrl"></pre><button type="button" class="po-secondary" data-pc-copy="pcMcpUrl">Copy</button></div>
+      </div>
+      <div class="po-sectionhead"><h2>Connected apps</h2><small>Apps you've allowed by signing in</small></div>
+      <div id="pcGrants"><p class="corpora-hint">Loading…</p></div>
+      <div class="pc-card">
+        <h2>Or create a token</h2>
+        <p class="pc-hint">For assistants configured with a file or command, such as Claude Code, VS Code or Cursor.</p>
         <form class="pc-form" id="pcCreateForm">
           <label>Name<input id="pcName" maxlength="100" placeholder="e.g. work laptop, VS Code" required></label>
           <label>Expires after<select id="pcLifetime"><option value="30">30 days</option><option value="90" selected>90 days</option><option value="365">1 year</option></select></label>
@@ -6277,7 +6285,7 @@ function pcSnippetFor(client, token) {
     };
   }
   return {
-    hint: 'In Claude Desktop, open Settings > Developer > Edit Config and add this. It needs Node.js installed.',
+    hint: 'Easier: use "Connect by signing in" above. Or add this inside the outer { } of ~/Library/Application Support/Claude/claude_desktop_config.json (Windows: %APPDATA%\\Claude\\claude_desktop_config.json), then restart Claude Desktop. It needs Node.js installed.',
     text: JSON.stringify({ mcpServers: { prism: { command: 'npx', args: ['-y', 'mcp-remote', PC_MCP_URL, '--header', `Authorization: Bearer ${t}`] } } }, null, 2),
   };
 }
@@ -6314,8 +6322,30 @@ function pcLoadTokens() {
     bodyEl.innerHTML = `<p class="corpora-hint">Couldn't load your tokens: ${escapeHtml(err.message)}</p>`;
   });
 }
+function pcLoadGrants() {
+  const bodyEl = document.getElementById('pcGrants');
+  fetch(`${PRISM_PREFIX}/api/oauth/grants`).then((r) => r.json()).then((data) => {
+    if (data.error) throw new Error(data.error);
+    const grants = data.grants || [];
+    if (!grants.length) {
+      bodyEl.innerHTML = '<p class="corpora-hint">None yet.</p>';
+      return;
+    }
+    bodyEl.innerHTML = `<div class="pm-tablewrap"><table class="pm-table"><thead><tr><th>App</th><th>Connected</th><th>Last used</th><th></th></tr></thead><tbody>${grants.map((g) => `
+      <tr>
+        <td>${escapeHtml(g.app)}</td>
+        <td>${pcFormatDate(g.connected_at)}</td>
+        <td>${g.last_used_at ? pcFormatDate(g.last_used_at) : 'Never'}</td>
+        <td><button type="button" class="po-danger" data-pc-disconnect="${escapeHtml(g.id)}">Disconnect</button></td>
+      </tr>`).join('')}</tbody></table></div>`;
+  }).catch((err) => {
+    bodyEl.innerHTML = `<p class="corpora-hint">Couldn't load connected apps: ${escapeHtml(err.message)}</p>`;
+  });
+}
 function loadConnectPage() {
+  document.getElementById('pcMcpUrl').textContent = PC_MCP_URL;
   pcRenderSnippet();
+  pcLoadGrants();
   pcLoadTokens();
 }
 document.getElementById('pcCreateForm').addEventListener('submit', (e) => {
@@ -6352,6 +6382,15 @@ document.querySelector('[data-page="connect"]').addEventListener('click', (e) =>
       copy.textContent = 'Copied';
       setTimeout(() => { copy.textContent = 'Copy'; }, 1500);
     });
+    return;
+  }
+  const disconnect = e.target.closest('[data-pc-disconnect]');
+  if (disconnect) {
+    disconnect.disabled = true;
+    disconnect.textContent = 'Disconnecting…';
+    fetch(`${PRISM_PREFIX}/api/oauth/grants/${encodeURIComponent(disconnect.dataset.pcDisconnect)}`, { method: 'DELETE' })
+      .then((r) => r.json())
+      .then(() => pcLoadGrants());
     return;
   }
   const revoke = e.target.closest('[data-pc-revoke]');

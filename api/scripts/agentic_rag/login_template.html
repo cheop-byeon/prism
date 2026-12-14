@@ -313,6 +313,13 @@
 // for Dify's own login form.
 const API_BASE = "__API_BASE__";
 const PRISM_PREFIX = "__PRISM_URL_PREFIX__";
+// After signing in, go back to where the sign-in was asked for, but only
+// to Prism's own OAuth approval page: anything else could send a fresh
+// session to another site.
+const AFTER_LOGIN = (() => {
+  const next = new URLSearchParams(window.location.search).get('next') || '';
+  return next.startsWith(`${PRISM_PREFIX}/oauth/authorize?`) ? next : `${PRISM_PREFIX}/`;
+})();
 
 const form = document.getElementById('loginForm');
 const errorBox = document.getElementById('errorBox');
@@ -375,7 +382,7 @@ form.addEventListener('submit', async (e) => {
   try {
     const { ok, data } = await doLogin(email, password);
     if (ok) {
-      window.location.href = `${PRISM_PREFIX}/`;
+      window.location.href = AFTER_LOGIN;
       return;
     }
     showError(errorMessage(data, 'Sign in failed -- check your email and password.'));
@@ -534,7 +541,7 @@ document.getElementById('signupStep3').addEventListener('submit',
       token: suToken, password, password_confirm: confirm,
     });
     if (ok && data.result === 'success') {
-      window.location.href = `${PRISM_PREFIX}/`;
+      window.location.href = AFTER_LOGIN;
       return;
     }
     showError(errorMessage(data, 'Could not create the account.'));

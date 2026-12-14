@@ -204,6 +204,7 @@ from .onboarding import AccountStepByStepTourState
 from .personal_access_token import PersonalAccessToken
 from .prism_access_token import PrismAccessToken
 from .prism_mcp_call import PrismMcpCall
+from .prism_oauth import PrismOAuthClient, PrismOAuthCode, PrismOAuthGrant
 from .provider import (
     LoadBalancingModelConfig,
     Provider,
@@ -441,6 +442,9 @@ __all__ = [
     "PinnedConversation",
     "PrismAccessToken",
     "PrismMcpCall",
+    "PrismOAuthClient",
+    "PrismOAuthCode",
+    "PrismOAuthGrant",
     "Provider",
     "ProviderModel",
     "ProviderModelSetting",

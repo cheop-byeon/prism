@@ -79,6 +79,8 @@ _RESEARCH_RATE_LIMITER = RateLimiter(prefix="prism_research", max_attempts=20, t
 # MCP tool calls are cheap lookups (no model), but one investigation in an
 # assistant can make 10 to 30 of them, so the hourly allowance is generous.
 _MCP_RATE_LIMITER = RateLimiter(prefix="prism_mcp", max_attempts=600, time_window=3600)
+# Dynamic client registration needs no login, so it's limited per address.
+_OAUTH_REGISTER_RATE_LIMITER = RateLimiter(prefix="prism_oauth_register", max_attempts=20, time_window=3600)
 
 # Purely a visual grouping -- unlike the old uniform "custom" badge, this
 # actually varies per tool. Descriptions themselves come from
@@ -142,8 +144,7 @@ _TOOL_DETAILS = {
             "discovered draft's owning working group."
         ),
         "example": (
-            "list_available_ietf_corpora()\n"
-            "# -> catalog of every draft this instance has data for, with dataset ids"
+            "list_available_ietf_corpora()\n# -> catalog of every draft this instance has data for, with dataset ids"
         ),
     },
     "search_ietf_evolution_dataset": {
@@ -206,7 +207,7 @@ _TOOL_DETAILS = {
     "search_wg_minutes": {
         "resource": (
             "Local files only -- meeting minutes already pulled via the Sources tab's "
-            "\"Add sources\" section, no external call at query time."
+            '"Add sources" section, no external call at query time.'
         ),
         "example": 'search_wg_minutes(\n  wg="sidr",\n  query="Expire Time"\n)',
     },
@@ -269,7 +270,7 @@ _TOOL_DETAILS = {
         "resource": (
             "Local BM25 index built from one Sources-tab local source's own draft/RFC text only "
             "(services/local_source_index_service.py, scope='content'), built via the Sources tab's "
-            "\"Build index\" button. No external call at query time; no real Dify dataset involved at "
+            '"Build index" button. No external call at query time; no real Dify dataset involved at '
             "all. Local equivalent of search_ietf_evolution_dataset -- tells you WHAT the spec says, "
             "not why."
         ),
@@ -283,7 +284,7 @@ _TOOL_DETAILS = {
         "resource": (
             "Local BM25 index built from one Sources-tab local source's WG's threaded mail only "
             "(services/local_source_index_service.py, scope='mail'), built via the Sources tab's "
-            "\"Build index\" button. No external call at query time; no real Dify dataset involved at "
+            '"Build index" button. No external call at query time; no real Dify dataset involved at '
             "all. Local equivalent of search_ietf_mailarchive_dataset -- this is where rationale "
             "actually lives. Scoped per working group, not per draft: indexing one draft's WG makes "
             "every other local draft in that same WG searchable here too."
@@ -702,7 +703,7 @@ def _token_route(path: str, bearer: str) -> str:
     """
     if path == "/mcp":
         return "mcp"
-    if bearer.startswith("prism_pat_"):
+    if bearer.startswith(_PRISM_TOKEN_PREFIXES):
         return "token-elsewhere"
     return "console"
 
@@ -739,6 +740,102 @@ def _is_data_admin(account) -> bool:
 _PUBLIC_PATHS = frozenset(
     {"/login", "/login-hero.jpg", "/favicon.svg", "/prism-logo-email.svg", "/api/signup", "/unsubscribe"}
 )
+
+# Personal access tokens, OAuth access tokens, OAuth refresh tokens. None of
+# them opens anything but the MCP endpoint.
+_PRISM_TOKEN_PREFIXES = ("prism_pat_", "prism_oat_", "prism_ort_")
+
+# OAuth endpoints an app calls without the user's login cookie: discovery,
+# registration, token exchange and revocation. /oauth/authorize is not one:
+# that is where the user signs in and approves.
+_OAUTH_PUBLIC_PATHS = frozenset({"/oauth/register", "/oauth/token", "/oauth/revoke"})
+
+
+def _is_oauth_public_path(path: str) -> bool:
+    return path in _OAUTH_PUBLIC_PATHS or path.startswith("/.well-known/")
+
+
+def _oauth_urls(base: str) -> dict[str, str]:
+    """Prism's OAuth and MCP addresses, from its public base URL (e.g.
+    https://prism.uiocloud.no/prism, or http://localhost:8766 in dev).
+
+    The discovery documents live at the host root, with the base's path
+    appended (RFC 9728, RFC 8414), so nginx forwards those exact paths."""
+    parts = urlsplit(base)
+    origin, path = f"{parts.scheme}://{parts.netloc}", parts.path.rstrip("/")
+    return {
+        "issuer": base,
+        "resource": f"{base}/mcp",
+        "resource_metadata": f"{origin}/.well-known/oauth-protected-resource{path}/mcp",
+        "authorization_endpoint": f"{base}/oauth/authorize",
+        "token_endpoint": f"{base}/oauth/token",
+        "registration_endpoint": f"{base}/oauth/register",
+        "revocation_endpoint": f"{base}/oauth/revoke",
+    }
+
+
+def _prism_public_base() -> str:
+    """Prism's public base URL for the current request: what the OAuth
+    documents name and what access tokens are bound to."""
+    from flask import request
+
+    from configs import dify_config
+
+    return _public_base_url(_URL_PREFIX, dify_config.CONSOLE_WEB_URL, request.host_url)
+
+
+def _with_query(uri: str, params: dict[str, str]) -> str:
+    from urllib.parse import urlencode
+
+    return uri + ("&" if "?" in uri else "?") + urlencode({k: v for k, v in params.items() if v})
+
+
+def _render_consent_page(
+    *, app_name: str, redirect_host: str, email: str, fields: dict[str, str], action: str, error: str | None = None
+) -> str:
+    """The page where a signed-in user allows an app (Claude, say) to use
+    Prism for them. Without `fields`, it shows `error` and no form."""
+    import html as html_lib
+
+    esc = html_lib.escape
+    if error is not None:
+        body = f"<h1>Can't connect</h1><p>{esc(error)}</p>"
+    else:
+        hidden = "".join(f'<input type="hidden" name="{esc(k)}" value="{esc(v)}">' for k, v in fields.items())
+        body = (
+            f"<h1>Allow {esc(app_name)} to use Prism?</h1>"
+            f"<p>It will look things up in Prism for you: RFC and draft text, RFC status, working-group mail and "
+            f"Prism's research tools. It can only read. It can't change anything, and it uses none of your model "
+            f"credits in Prism.</p>"
+            f"<p class=meta>Signed in as <strong>{esc(email)}</strong><br>"
+            f"You'll go back to <strong>{esc(redirect_host)}</strong></p>"
+            f'<form method="post" action="{esc(action)}">{hidden}'
+            f'<button type="submit" name="decision" value="allow">Allow</button>'
+            f'<button type="submit" name="decision" value="deny" class=secondary>Cancel</button></form>'
+            f"<p class=meta>You can disconnect it any time in Prism, under Connect an assistant.</p>"
+        )
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect to Prism</title><link rel="icon" type="image/svg+xml" href="{_URL_PREFIX}/favicon.svg">
+<style>
+  :root {{ color-scheme: light dark; }}
+  body {{ margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: light-dark(#f5f6ff, #0c1020); color: light-dark(#25284c, #eff1ff);
+    padding: 20px; box-sizing: border-box; }}
+  main {{ max-width: 460px; background: light-dark(#ffffff, #151b30); border: 1px solid light-dark(#dce0f4, #2d3656);
+    border-radius: 14px; padding: 28px; }}
+  h1 {{ font: 500 22px Georgia, serif; margin: 0 0 12px; }}
+  p {{ font-size: 14px; line-height: 1.6; color: light-dark(#636987, #a5aecb); margin: 0 0 18px; }}
+  p strong {{ color: light-dark(#25284c, #eff1ff); font-weight: 600; }}
+  .meta {{ font-size: 13px; }}
+  form {{ display: flex; gap: 10px; margin: 0 0 18px; }}
+  button {{ background: linear-gradient(110deg, #6350ca, #a18af8); color: #fff; border: 0; border-radius: 7px;
+    padding: 10px 18px; font-size: 14px; font-weight: 600; cursor: pointer; }}
+  button.secondary {{ background: transparent; color: light-dark(#636987, #a5aecb);
+    border: 1px solid light-dark(#dce0f4, #2d3656); }}
+</style></head>
+<body><main>{body}</main></body></html>"""
 
 
 def _public_base_url(url_prefix: str, console_web_url: str | None, request_host_url: str) -> str:
@@ -812,8 +909,7 @@ def main() -> None:
         # deliberate exception.
         # /unsubscribe is reached from an emailed link by people who may not
         # be logged in; it authenticates with the link's own signed token.
-        if path in _PUBLIC_PATHS:
-
+        if path in _PUBLIC_PATHS or _is_oauth_public_path(path):
             return None
         # The MCP endpoint takes a Prism access token and nothing else: an
         # assistant has no login cookie, and refusing the cookie here keeps a
@@ -823,14 +919,25 @@ def main() -> None:
         route = _token_route(path, bearer)
         if route == "mcp":
             from services.prism_access_token_service import PrismAccessTokenService
+            from services.prism_oauth_service import ACCESS_PREFIX, PrismOAuthService
 
-            token_account = PrismAccessTokenService.authenticate(bearer)
+            urls = _oauth_urls(_prism_public_base())
+            if bearer.startswith(ACCESS_PREFIX):
+                token_account = PrismOAuthService.authenticate(bearer, urls["resource"])
+            else:
+                token_account = PrismAccessTokenService.authenticate(bearer)
             if token_account is None:
+                # resource_metadata tells an OAuth client where to start
+                # signing in (RFC 9728); a token-based client just reads
+                # the message.
                 response = jsonify(
                     {"error": "A valid Prism access token is required. Create one in Prism under Connect an assistant."}
                 )
                 response.status_code = 401
-                response.headers["WWW-Authenticate"] = 'Bearer realm="Prism"'
+                challenge = f'Bearer realm="Prism", resource_metadata="{urls["resource_metadata"]}"'
+                if bearer:
+                    challenge += ', error="invalid_token"'
+                response.headers["WWW-Authenticate"] = challenge
                 return response
             g.account = token_account
             return None
@@ -840,6 +947,13 @@ def main() -> None:
         if account is None:
             if path == "/":
                 return redirect(f"{_URL_PREFIX}/login")
+            if path == "/oauth/authorize" and request.method == "GET":
+                # Sign in, then come straight back to approve. /login is the
+                # bare path on purpose: nginx serves the login page there and
+                # its /prism/login redirect would drop the query string.
+                from urllib.parse import quote
+
+                return redirect("/login?next=" + quote(request.full_path, safe=""))
             return jsonify({"error": "Log in to Dify's console first."}), 401
         g.account = account
         if _is_data_admin_route(path) and not _is_data_admin(account):
@@ -1087,9 +1201,7 @@ def main() -> None:
             # than folded into catalog.
             registered_names = {entry["draft_name"] for entry in catalog}
             local_names = [
-                name
-                for name in IetfImportService.list_local_source_names(g.account.id)
-                if name not in registered_names
+                name for name in IetfImportService.list_local_source_names(g.account.id) if name not in registered_names
             ]
             # Resolved from the cached rfc-editor.org index (see
             # get_rfc_numbers_for_draft_names), not a live per-draft lookup --
@@ -1098,9 +1210,7 @@ def main() -> None:
             # here just hasn't been published as an RFC (or isn't in the
             # index yet), not a resolution failure.
             rfc_by_draft = IetfImportService.get_rfc_numbers_for_draft_names(local_names)
-            local_sources = [
-                {"draft_name": name, "rfc_number": rfc_by_draft.get(name)} for name in local_names
-            ]
+            local_sources = [{"draft_name": name, "rfc_number": rfc_by_draft.get(name)} for name in local_names]
             return jsonify({"catalog": catalog, "local_sources": local_sources})
         except Exception as exc:
             traceback.print_exc()
@@ -1332,9 +1442,7 @@ def main() -> None:
         if owner_ids:
             from models.account import Account
 
-            owner_emails = dict(
-                db.session.query(Account.id, Account.email).filter(Account.id.in_(owner_ids)).all()
-            )
+            owner_emails = dict(db.session.query(Account.id, Account.email).filter(Account.id.in_(owner_ids)).all())
         for entry in identities:
             entry["owner_email"] = owner_emails.get(entry.get("owner_account_id"))
 
@@ -2099,6 +2207,196 @@ def main() -> None:
             return jsonify({"error": "Token not found."}), 404
         return jsonify({"result": "success"})
 
+    # -- OAuth for the MCP endpoint (services/prism_oauth_service.py) -------
+    # Lets Claude's Connectors and other OAuth-capable assistants connect by
+    # the user signing in to Prism, instead of pasting a token.
+
+    def _cors(response):
+        response.headers["Access-Control-Allow-Origin"] = "*"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        return response
+
+    def _oauth_json(body: dict, status: int = 200):
+        response = jsonify(body)
+        response.status_code = status
+        response.headers["Cache-Control"] = "no-store"
+        return _cors(response)
+
+    def _oauth_params() -> dict[str, str]:
+        if request.form:
+            return request.form.to_dict()
+        body = request.get_json(silent=True)
+        return {k: str(v) for k, v in body.items() if isinstance(v, (str, int))} if isinstance(body, dict) else {}
+
+    def protected_resource_metadata():
+        urls = _oauth_urls(_prism_public_base())
+        return _oauth_json(
+            {
+                "resource": urls["resource"],
+                "authorization_servers": [urls["issuer"]],
+                "bearer_methods_supported": ["header"],
+                "scopes_supported": ["prism"],
+                "resource_name": "Prism",
+            }
+        )
+
+    def authorization_server_metadata():
+        urls = _oauth_urls(_prism_public_base())
+        return _oauth_json(
+            {
+                "issuer": urls["issuer"],
+                "authorization_endpoint": urls["authorization_endpoint"],
+                "token_endpoint": urls["token_endpoint"],
+                "registration_endpoint": urls["registration_endpoint"],
+                "revocation_endpoint": urls["revocation_endpoint"],
+                "response_types_supported": ["code"],
+                "grant_types_supported": ["authorization_code", "refresh_token"],
+                "code_challenge_methods_supported": ["S256"],
+                "token_endpoint_auth_methods_supported": ["none"],
+                "revocation_endpoint_auth_methods_supported": ["none"],
+                "scopes_supported": ["prism"],
+            }
+        )
+
+    _prm_rules = {f"/.well-known/oauth-protected-resource{_URL_PREFIX}/mcp"}
+    _as_rules = {
+        f"/.well-known/oauth-authorization-server{_URL_PREFIX}",
+        f"/.well-known/openid-configuration{_URL_PREFIX}",
+        f"{_URL_PREFIX}/.well-known/oauth-authorization-server",
+        f"{_URL_PREFIX}/.well-known/openid-configuration",
+    }
+    for i, rule in enumerate(sorted(_prm_rules)):
+        app.add_url_rule(rule, f"oauth_prm_{i}", protected_resource_metadata, methods=["GET", "OPTIONS"])
+    for i, rule in enumerate(sorted(_as_rules)):
+        app.add_url_rule(rule, f"oauth_as_{i}", authorization_server_metadata, methods=["GET", "OPTIONS"])
+
+    @app.route(f"{_URL_PREFIX}/oauth/register", methods=["POST", "OPTIONS"])
+    def oauth_register():
+        from services.prism_oauth_service import OAuthError, PrismOAuthService
+
+        if request.method == "OPTIONS":
+            return _cors(Response(status=204))
+        client_ip = (request.headers.get("X-Forwarded-For") or request.remote_addr or "").split(",")[0].strip()
+        if _OAUTH_REGISTER_RATE_LIMITER.is_rate_limited(client_ip):
+            return _oauth_json({"error": "slow_down", "error_description": "Too many registrations; wait a bit."}, 429)
+        _OAUTH_REGISTER_RATE_LIMITER.increment_rate_limit(client_ip)
+        body = request.get_json(silent=True)
+        try:
+            client = PrismOAuthService.register_client(body if isinstance(body, dict) else {})
+        except OAuthError as exc:
+            return _oauth_json(exc.as_dict(), exc.status)
+        return _oauth_json(client, 201)
+
+    @app.route(f"{_URL_PREFIX}/oauth/authorize", methods=["GET", "POST"])
+    def oauth_authorize():
+        from configs import dify_config
+        from services.prism_oauth_service import OAuthError, PrismOAuthService
+
+        params = request.args.to_dict() if request.method == "GET" else request.form.to_dict()
+        urls = _oauth_urls(_prism_public_base())
+        page_headers = {
+            "Content-Type": "text/html; charset=utf-8",
+            "X-Frame-Options": "DENY",
+            "Content-Security-Policy": "frame-ancestors 'none'",
+            "Cache-Control": "no-store",
+        }
+
+        def error_page(message: str, status: int = 400):
+            html = _render_consent_page(app_name="", redirect_host="", email="", fields={}, action="", error=message)
+            return html, status, page_headers
+
+        try:
+            PrismOAuthService.check_client_redirect(params.get("client_id", ""), params.get("redirect_uri", ""))
+        except OAuthError as exc:
+            return error_page(str(exc))
+        try:
+            req = PrismOAuthService.check_authorize_request(params, urls["resource"])
+        except OAuthError as exc:
+            return redirect(
+                _with_query(
+                    params["redirect_uri"],
+                    {"error": exc.error, "error_description": str(exc), "state": params.get("state", "")},
+                )
+            )
+
+        account = g.account
+        if request.method == "GET":
+            fields = {
+                k: params[k]
+                for k in (
+                    "client_id",
+                    "redirect_uri",
+                    "response_type",
+                    "code_challenge",
+                    "code_challenge_method",
+                    "state",
+                    "resource",
+                )
+                if params.get(k)
+            }
+            fields["consent"] = PrismOAuthService.consent_token(dify_config.SECRET_KEY, account.id, req)
+            html = _render_consent_page(
+                app_name=req.client.client_name,
+                redirect_host=urlsplit(req.redirect_uri).netloc,
+                email=account.email,
+                fields=fields,
+                action=f"{_URL_PREFIX}/oauth/authorize",
+            )
+            return html, 200, page_headers
+
+        if not PrismOAuthService.check_consent_token(
+            dify_config.SECRET_KEY, account.id, req, params.get("consent", "")
+        ):
+            return error_page("This approval page expired or didn't come from Prism. Start connecting again.")
+        if params.get("decision") != "allow":
+            return redirect(_with_query(req.redirect_uri, {"error": "access_denied", "state": req.state}))
+        code = PrismOAuthService.issue_code(account.id, req)
+        return redirect(_with_query(req.redirect_uri, {"code": code, "state": req.state, "iss": urls["issuer"]}))
+
+    @app.route(f"{_URL_PREFIX}/oauth/token", methods=["POST", "OPTIONS"])
+    def oauth_token():
+        from services.prism_oauth_service import OAuthError, PrismOAuthService
+
+        if request.method == "OPTIONS":
+            return _cors(Response(status=204))
+        params = _oauth_params()
+        try:
+            if params.get("grant_type") == "authorization_code":
+                body = PrismOAuthService.exchange_code(params, _oauth_urls(_prism_public_base())["resource"])
+            elif params.get("grant_type") == "refresh_token":
+                body = PrismOAuthService.refresh(params)
+            else:
+                raise OAuthError("unsupported_grant_type", "Use authorization_code or refresh_token.")
+        except OAuthError as exc:
+            return _oauth_json(exc.as_dict(), exc.status)
+        return _oauth_json(body)
+
+    @app.route(f"{_URL_PREFIX}/oauth/revoke", methods=["POST", "OPTIONS"])
+    def oauth_revoke():
+        from services.prism_oauth_service import PrismOAuthService
+
+        if request.method == "OPTIONS":
+            return _cors(Response(status=204))
+        params = _oauth_params()
+        if params.get("token"):
+            PrismOAuthService.revoke_token(params["token"], params.get("client_id"))
+        return _oauth_json({})
+
+    @app.route(f"{_URL_PREFIX}/api/oauth/grants", methods=["GET"])
+    def api_oauth_grants():
+        from services.prism_oauth_service import PrismOAuthService
+
+        return jsonify({"grants": PrismOAuthService.list_grants(g.account.id)})
+
+    @app.route(f"{_URL_PREFIX}/api/oauth/grants/<grant_id>", methods=["DELETE"])
+    def api_oauth_grant_revoke(grant_id):
+        from services.prism_oauth_service import PrismOAuthService
+
+        if not PrismOAuthService.revoke_grant(g.account.id, grant_id):
+            return jsonify({"error": "Connection not found."}), 404
+        return jsonify({"result": "success"})
+
     @app.route(f"{_URL_PREFIX}/atlas/<name>", methods=["GET"])
     def atlas_asset(name):
         """The RFC map's script and data (see _ATLAS_ASSETS). Behind login
@@ -2576,7 +2874,10 @@ def main() -> None:
             # out if the account is later reinstated: new tokens are needed.
             from services.prism_access_token_service import PrismAccessTokenService
 
+            from services.prism_oauth_service import PrismOAuthService
+
             PrismAccessTokenService.revoke_all_for_account(target.id)
+            PrismOAuthService.revoke_all_for_account(target.id)
         return jsonify({"result": "success", "id": target.id, "status": target.status})
 
     @app.route(f"{_URL_PREFIX}/api/admin/users/<account_id>/revoke-shares", methods=["POST"])
@@ -2625,7 +2926,9 @@ def main() -> None:
             .update({"shared": False}, synchronize_session=False)
         )
         db.session.commit()
-        return jsonify({"result": "success", "sessions_unshared": sessions_unshared, "sources_unshared": sources_unshared})
+        return jsonify(
+            {"result": "success", "sessions_unshared": sessions_unshared, "sources_unshared": sources_unshared}
+        )
 
     @app.route(f"{_URL_PREFIX}/api/admin/users/<account_id>/admin", methods=["POST"])
     def api_admin_set_admin(account_id):
@@ -2657,9 +2960,7 @@ def main() -> None:
 
         admin_tenant_id = get_data_tenant_id()
         existing = (
-            db.session.query(TenantAccountJoin)
-            .filter_by(tenant_id=admin_tenant_id, account_id=account_id)
-            .first()
+            db.session.query(TenantAccountJoin).filter_by(tenant_id=admin_tenant_id, account_id=account_id).first()
         )
         if make_admin:
             if not existing:
@@ -2907,7 +3208,11 @@ def main() -> None:
 
     @app.route(f"{_URL_PREFIX}/api/decision-thread", methods=["GET"])
     def api_decision_thread():
-        from scripts.agentic_rag.ask_decision_agent import decision_thread, resolve_plain_draft_name, trace_paragraph_lineage
+        from scripts.agentic_rag.ask_decision_agent import (
+            decision_thread,
+            resolve_plain_draft_name,
+            trace_paragraph_lineage,
+        )
 
         draft = (request.args.get("draft") or "").strip() or None
         query = (request.args.get("query") or "").strip()
@@ -2939,7 +3244,9 @@ def main() -> None:
         # question actually used.
         model_provider = request.args.get("model_provider") or None
         model_name = request.args.get("model_name") or None
-        model_kwargs = {"model_provider": model_provider, "model_name": model_name} if model_provider and model_name else {}
+        model_kwargs = (
+            {"model_provider": model_provider, "model_name": model_name} if model_provider and model_name else {}
+        )
 
         def work(on_event):
             nonlocal session_id
@@ -2956,7 +3263,12 @@ def main() -> None:
                 )
             else:
                 result = decision_thread(
-                    draft, query_arg, on_event=on_event, viewer_account_id=account_id, section_hint=section_hint, **model_kwargs
+                    draft,
+                    query_arg,
+                    on_event=on_event,
+                    viewer_account_id=account_id,
+                    section_hint=section_hint,
+                    **model_kwargs,
                 )
             # Creates its own session if none was given -- confirmed live
             # this gap was real: a user who opens Decision history and runs
