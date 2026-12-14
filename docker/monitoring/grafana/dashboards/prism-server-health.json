@@ -9,7 +9,7 @@
   "graphTooltip": 1,
   "refresh": "30s",
   "schemaVersion": 41,
-  "version": 1,
+  "version": 2,
   "time": {
     "from": "now-6h",
     "to": "now"
@@ -109,9 +109,19 @@
             "uid": "prometheus"
           },
           "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "D",
+          "instant": true,
+          "legendFormat": "Background jobs",
+          "expr": "((sum(prism:worker_jobs_finished:5m) or vector(0)) > bool 0) * ((sum(prism:scheduler_jobs_sent:5m) or vector(0)) > bool 0)"
         }
       ],
-      "description": "Whether each part of Prism answers, checked every 30 seconds from inside the server.",
+      "description": "Whether each part of Prism answers, checked every 30 seconds from inside the server. Background jobs: Up when the worker finished jobs and the scheduler sent jobs in the last 5 minutes (read from their logs).",
       "fieldConfig": {
         "defaults": {
           "mappings": [
@@ -351,7 +361,7 @@
       "gridPos": {
         "x": 0,
         "y": 8,
-        "w": 12,
+        "w": 8,
         "h": 5
       },
       "datasource": {
@@ -898,7 +908,7 @@
       "gridPos": {
         "x": 0,
         "y": 33,
-        "w": 8,
+        "w": 6,
         "h": 8
       },
       "datasource": {
@@ -955,9 +965,9 @@
       "type": "timeseries",
       "title": "Redis memory",
       "gridPos": {
-        "x": 8,
+        "x": 6,
         "y": 33,
-        "w": 8,
+        "w": 6,
         "h": 8
       },
       "datasource": {
@@ -1005,9 +1015,9 @@
       "type": "timeseries",
       "title": "Response time",
       "gridPos": {
-        "x": 16,
+        "x": 12,
         "y": 33,
-        "w": 8,
+        "w": 6,
         "h": 8
       },
       "datasource": {
@@ -1146,6 +1156,152 @@
         "enableLogDetails": true,
         "dedupStrategy": "none",
         "prettifyLogMessage": false
+      }
+    },
+    {
+      "id": 24,
+      "type": "stat",
+      "title": "Jobs waiting",
+      "gridPos": {
+        "x": 8,
+        "y": 8,
+        "w": 4,
+        "h": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Background jobs queued but not started yet. A number that keeps growing means the worker can't keep up.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "instant": true,
+          "expr": "sum(redis_key_size{db=\"db1\"})"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 100
+              },
+              {
+                "color": "red",
+                "value": 500
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 25,
+      "type": "timeseries",
+      "title": "Jobs waiting by queue",
+      "gridPos": {
+        "x": 18,
+        "y": 33,
+        "w": 6,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Length of each background-job queue. Finished jobs per 5 minutes are shown dashed.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "redis_key_size{db=\"db1\"} > 0",
+          "legendFormat": "{{key}}"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "sum(prism:worker_jobs_finished:5m)",
+          "legendFormat": "finished / 5 min"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "finished / 5 min"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    4
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       }
     }
   ]

@@ -54,6 +54,8 @@ scrape_configs:
         labels: {service: 'Vector store'}
       - targets: ['http://nginx:80/login']
         labels: {service: 'Web server (nginx)'}
+      - targets: ['http://web:3000/signin']
+        labels: {service: 'Dify console'}
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target

@@ -1,0 +1,16 @@
+# Background jobs don't answer web requests, so "is it working?" is read
+# from what they log: the worker logs "succeeded in" for every finished job,
+# and the scheduler (worker_beat) logs "Sending due task" every time it
+# queues one, several times a minute. Recorded into Prometheus, where
+# monitoring/prometheus/alerts.yml and the dashboard use them.
+# ("fake" is Loki's tenant name when auth is off.)
+groups:
+  - name: background_jobs
+    interval: 1m
+    rules:
+      - record: prism:worker_jobs_finished:5m
+        expr: sum(count_over_time({service_name="worker"} |= "succeeded in" [5m]))
+      - record: prism:worker_jobs_failed:5m
+        expr: sum(count_over_time({service_name="worker"} |~ "raised unexpected|Task .* failed" [5m]))
+      - record: prism:scheduler_jobs_sent:5m
+        expr: sum(count_over_time({service_name="worker_beat"} |= "Sending due task" [5m]))

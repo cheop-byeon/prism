@@ -42,5 +42,21 @@ compactor:
   retention_enabled: true
   delete_request_store: filesystem
 
+# Turns log lines into numbers Prometheus can alert on: how many jobs the
+# worker finished and the scheduler sent (monitoring/loki/rules/fake/).
+ruler:
+  storage:
+    type: local
+    local:
+      directory: /etc/loki/rules
+  rule_path: /loki/rules-temp
+  wal:
+    dir: /loki/ruler-wal
+  remote_write:
+    enabled: true
+    clients:
+      prometheus:
+        url: http://prometheus:9090/api/v1/write
+
 analytics:
   reporting_enabled: false

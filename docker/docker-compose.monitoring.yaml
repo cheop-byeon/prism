@@ -101,6 +101,9 @@ services:
     environment:
       REDIS_ADDR: redis://redis:6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-difyai123456}
+      # Lengths of the background-job queues (Celery's broker is Redis db 1;
+      # the worker's queue list is in api/docker/entrypoint.sh).
+      REDIS_EXPORTER_CHECK_SINGLE_KEYS: "db1=api_token,db1=dataset,db1=dataset_summary,db1=priority_dataset,db1=priority_pipeline,db1=pipeline,db1=mail,db1=human_input_delivery,db1=human_input_contact_sync,db1=ops_trace_v2,db1=app_deletion,db1=app_rbac,db1=plugin,db1=workflow_storage,db1=conversation,db1=workflow,db1=schedule_poller,db1=schedule_executor,db1=triggered_workflow_dispatcher,db1=trigger_refresh_publisher,db1=trigger_refresh_executor,db1=retention,db1=workflow_based_app_execution,db1=knowledge_fs_lifecycle,db1=evaluation"
     mem_limit: 64m
 
   blackbox_exporter:
@@ -122,6 +125,8 @@ services:
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=15d
       - --storage.tsdb.retention.size=2GB
+      # Loki's ruler writes its log-based numbers here (monitoring/loki/rules).
+      - --web.enable-remote-write-receiver
     volumes:
       - ./monitoring/prometheus:/etc/prometheus:ro
       - prometheus_data:/prometheus
@@ -135,6 +140,7 @@ services:
       - -config.file=/etc/loki/loki.yml
     volumes:
       - ./monitoring/loki/loki.yml:/etc/loki/loki.yml:ro
+      - ./monitoring/loki/rules:/etc/loki/rules:ro
       - loki_data:/loki
     mem_limit: 512m
 
