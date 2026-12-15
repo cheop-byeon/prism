@@ -203,13 +203,22 @@
   }
   .po-topleft { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .po-topright { display: flex; align-items: center; gap: 14px; }
-  /* Only shown below the phone/tablet breakpoint, where the rail becomes
-     an off-canvas drawer (see the max-width: 860px block at the end). */
+  /* Hides/shows the sidebar on wide screens; opens it as an off-canvas
+     drawer below the phone/tablet breakpoint (see the max-width: 860px
+     block at the end). */
   .po-menubtn {
-    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    position: relative; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
     width: 36px; height: 36px; margin-left: -8px; background: transparent; color: var(--po-ink); border-radius: 7px;
   }
   .po-menubtn:hover { background: var(--po-soft); }
+  /* Instant label so people can tell what the bare icon does (a native
+     title tooltip takes about a second to appear, so few ever see it). */
+  .po-menubtn[data-tip]:hover::after, .po-menubtn[data-tip]:focus-visible::after {
+    content: attr(data-tip); position: absolute; top: calc(100% + 6px); left: 0; z-index: 60;
+    white-space: nowrap; pointer-events: none; padding: 5px 9px; border-radius: 6px;
+    font-size: 12px; font-weight: 500; line-height: 1.3; background: var(--po-ink); color: var(--po-paper);
+    box-shadow: 0 4px 14px rgba(0,0,0,.18);
+  }
   .po-menubtn .po-icon-drawer { display: none; }
   @media (max-width: 860px) {
     .po-menubtn .po-icon-drawer { display: block; }
@@ -1162,6 +1171,7 @@
   .pa-item.is-recent { background: var(--po-tint); border-radius: 6px; transition: background 1.2s ease; }
   .pa-back { width: auto; display: inline-flex; align-items: center; gap: 6px; margin: 0 0 10px; padding: 6px 10px 6px 8px; font-size: 13px; border: 1px solid var(--po-line); border-radius: 7px; background: var(--po-paper); color: var(--po-accent); cursor: pointer; }
   .pa-back:hover { background: var(--po-tint); }
+  .pa-back[hidden] { display: none; }
   .pa-stats { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; font-size: 11px; color: var(--po-muted); text-align: right; padding-top: 2px; }
   .pa-stats strong { display: block; font-size: 16px; color: var(--po-ink); font-weight: 600; }
   .pa-stats .is-voted strong { color: var(--po-accent); }
@@ -1882,12 +1892,12 @@ function syncMenuBtn() {
     const open = poShellEl.classList.contains('rail-open');
     poMenuBtnEl.setAttribute('aria-expanded', String(open));
     poMenuBtnEl.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
-    poMenuBtnEl.title = '';
+    poMenuBtnEl.removeAttribute('data-tip');
   } else {
     const shown = !railCollapsed();
     poMenuBtnEl.setAttribute('aria-expanded', String(shown));
     poMenuBtnEl.setAttribute('aria-label', shown ? 'Hide sidebar' : 'Show sidebar');
-    poMenuBtnEl.title = `${shown ? 'Hide' : 'Show'} sidebar (${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+'}\\)`;
+    poMenuBtnEl.dataset.tip = `${shown ? 'Hide' : 'Show'} sidebar (${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+'}\\)`;
   }
 }
 poMenuBtnEl.addEventListener('click', () => {
