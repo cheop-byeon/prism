@@ -29,6 +29,9 @@
 #   docker-compose.staging.yaml instead of docker-compose.prism-cloud.yaml
 #   (see below). Set it once in this machine's docker/.env instead of on
 #   every run.
+#   PRISM_MONITORING=true (in docker/.env): also runs the monitoring stack,
+#   docker-compose.monitoring.yaml (Prometheus, Loki, Grafana at /grafana/).
+#   Needs GRAFANA_ADMIN_PASSWORD in docker/.env too.
 set -euo pipefail
 
 SCRIPT_DIR="$(dirname "$(realpath "$0")")"
@@ -95,6 +98,19 @@ if [ -f docker-compose.ietf-ui.yaml ]; then
   # force-recreated by hand). Included here so a plain no-args run always
   # reaches every container on that tag, not just api/worker/worker_beat.
   DEFAULT_SERVICES+=(ietf_decision_agent_ui)
+fi
+
+# Server monitoring, opt-in per machine (see docker-compose.monitoring.yaml).
+if [ -z "${PRISM_MONITORING:-}" ] && [ -f .env ]; then
+  PRISM_MONITORING="$(sed -n 's/^PRISM_MONITORING=["'\'']\{0,1\}\([^"'\'']*\)["'\'']\{0,1\}$/\1/p' .env | tail -n 1)"
+fi
+MONITORING_SERVICES=(docker_socket_proxy node_exporter cadvisor postgres_exporter redis_exporter
+  blackbox_exporter prometheus loki alloy grafana)
+HAS_MONITORING=false
+if [ "${PRISM_MONITORING:-false}" = "true" ]; then
+  HAS_MONITORING=true
+  COMPOSE_FILES+=(-f docker-compose.monitoring.yaml)
+  echo "==> Monitoring on (docker-compose.monitoring.yaml)"
 fi
 
 SERVICES=("$@")
@@ -218,6 +234,14 @@ echo "==> Redeploying: ${SERVICES[*]}"
 # a plain `up -d` recreates exactly those and leaves the rest running.
 "${COMPOSE[@]}" up -d --no-deps nginx ssrf_proxy plugin_daemon ietfdata_service \
   agent_ssrf_proxy local_sandbox agent_backend
+
+if [ "$HAS_MONITORING" = true ]; then
+  # A plain up -d: starts them the first time, and afterwards recreates only
+  # those whose image or settings changed. Their data (metrics, logs,
+  # Grafana's own settings) lives in named volumes and survives this.
+  echo "==> Updating monitoring: ${MONITORING_SERVICES[*]}"
+  "${COMPOSE[@]}" up -d --no-deps "${MONITORING_SERVICES[@]}"
+fi
 
 echo "==> Restarting nginx (picks up new container IPs and any config template changes)"
 "${COMPOSE[@]}" restart --no-deps nginx

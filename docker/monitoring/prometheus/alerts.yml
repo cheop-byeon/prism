@@ -1,0 +1,71 @@
+# Shown in Grafana (Alerting > Alert rules, and on the Prism server health
+# dashboard). Nothing is sent anywhere: there's no Alertmanager.
+groups:
+  - name: server
+    rules:
+      - alert: DiskAlmostFull
+        expr: 100 * max(1 - node_filesystem_avail_bytes{mountpoint=~"/|/var/lib/docker", fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{mountpoint=~"/|/var/lib/docker", fstype!~"tmpfs|overlay"}) > 85
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Disk is {{ $value | printf \"%.0f\" }}% full"
+          description: "Free space with `docker system prune` or by removing old backups. Deploys need room for a rebuild."
+      - alert: DiskNearlyOut
+        expr: 100 * max(1 - node_filesystem_avail_bytes{mountpoint=~"/|/var/lib/docker", fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{mountpoint=~"/|/var/lib/docker", fstype!~"tmpfs|overlay"}) > 95
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "Disk is {{ $value | printf \"%.0f\" }}% full: the database may stop writing"
+      - alert: MemoryLow
+        expr: 100 * node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 10
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Only {{ $value | printf \"%.0f\" }}% of memory is free"
+      - alert: CPUBusy
+        expr: 100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m]))) > 90
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "CPU has been over 90% busy for 15 minutes"
+
+  - name: services
+    rules:
+      - alert: ServiceDown
+        expr: probe_success{job="services"} == 0
+        for: 3m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.service }} isn't answering"
+      - alert: DatabaseDown
+        expr: pg_up == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "PostgreSQL isn't answering"
+      - alert: RedisDown
+        expr: redis_up == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "Redis isn't answering"
+      - alert: BackgroundJobsStopped
+        expr: (sum(prism:worker_jobs_finished:5m) or vector(0)) == 0 or (sum(prism:scheduler_jobs_sent:5m) or vector(0)) == 0
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: "Background jobs have stopped (worker or scheduler idle for 10 minutes)"
+          description: "Emails, document indexing and scheduled tasks aren't running. Check the worker and worker_beat containers and their logs."
+      - alert: JobsPilingUp
+        expr: sum(redis_key_size{db="db1"}) > 500 and deriv(sum(redis_key_size{db="db1"})[30m:1m]) >= 0
+        for: 30m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value | printf \"%.0f\" }} background jobs are waiting and the queue isn't shrinking"
+          description: "See \"Jobs waiting by queue\" on the dashboard for which queue."
+      - alert: MonitoringTargetDown
+        expr: up{job!="services"} == 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Monitoring can't reach {{ $labels.job }}"

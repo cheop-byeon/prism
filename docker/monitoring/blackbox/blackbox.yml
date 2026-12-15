@@ -1,0 +1,12 @@
+# "Does it answer?" checks for Prism's services. A service counts as up
+# when it answers HTTP without a server error: some of these pages answer
+# 401 or 404 to an anonymous request, which still means they're running.
+modules:
+  http_up:
+    prober: http
+    timeout: 8s
+    http:
+      method: GET
+      follow_redirects: false
+      preferred_ip_protocol: ip4
+      valid_status_codes: [200, 204, 301, 302, 303, 307, 308, 401, 403, 404]
