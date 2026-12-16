@@ -156,6 +156,15 @@ class TestAnnouncementRoutesAccess:
         assert "/unsubscribe" in _PUBLIC_PATHS
         assert not _is_data_admin_route("/unsubscribe")
 
+    def test_privacy_page_is_public_and_names_the_operator(self):
+        from scripts.agentic_rag.serve_ui import _PRIVACY_PAGE_HTML
+
+        assert "/privacy" in _PUBLIC_PATHS
+        assert not _is_data_admin_route("/privacy")
+        assert "Jie Bian" in _PRIVACY_PAGE_HTML
+        assert "mailto:jiebi@uio.no" in _PRIVACY_PAGE_HTML
+        assert "[" not in _PRIVACY_PAGE_HTML  # no unfilled placeholders
+
 
 class TestRenderUnsubscribePage:
     def test_subscribed_account_gets_an_unsubscribe_button(self):

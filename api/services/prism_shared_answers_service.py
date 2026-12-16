@@ -99,8 +99,13 @@ def preview(answer: str | None) -> str:
 
 
 def _display_name(account_name: str | None) -> str:
+    """The author's name as other users see it. Email sign-up stores the
+    email address as the account name, so a name that looks like one is
+    hidden too: the privacy notice promises emails are never shown."""
     name = (account_name or "").strip()
-    return name or "A Prism user"
+    if not name or "@" in name:
+        return "A Prism user"
+    return name
 
 
 def _shared_conversations_query():

@@ -124,3 +124,8 @@ class TestBrowse:
         assert PrismSharedAnswersService.author_name(SimpleNamespace(from_account_id="x")) == "A Prism user"
         db.session.scalar.return_value = "Ada Lovelace"
         assert PrismSharedAnswersService.author_name(SimpleNamespace(from_account_id="x")) == "Ada Lovelace"
+
+    def test_email_sign_up_name_is_not_shown(self, db):
+        # Email sign-up stores the address as the account name.
+        db.session.scalar.return_value = "ada@example.org"
+        assert PrismSharedAnswersService.author_name(SimpleNamespace(from_account_id="x")) == "A Prism user"
