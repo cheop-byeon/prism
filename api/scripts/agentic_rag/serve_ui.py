@@ -331,6 +331,9 @@ def _tool_info() -> list[dict]:
 
 _PAGE_HTML = (Path(__file__).parent / "serve_ui_template.html").read_text(encoding="utf-8")
 _LOGIN_PAGE_TEMPLATE = (Path(__file__).parent / "login_template.html").read_text(encoding="utf-8")
+# The public privacy notice (https://prism.uiocloud.no/privacy), also the
+# privacy policy link on Google's sign-in consent screen. Static.
+_PRIVACY_PAGE_HTML = (Path(__file__).parent / "privacy_template.html").read_text(encoding="utf-8")
 # A separate, from-scratch page following the prism-spectrum mockup's own
 # design system (po-shell/po-rail/po-viewtabs, its own --po-* palette) --
 # deliberately not a variant of _PAGE_HTML, so the two never mix mid-
@@ -774,7 +777,7 @@ def _is_data_admin(account) -> bool:
 
 
 _PUBLIC_PATHS = frozenset(
-    {"/login", "/login-hero.jpg", "/favicon.svg", "/prism-logo-email.svg", "/api/signup", "/unsubscribe"}
+    {"/login", "/login-hero.jpg", "/favicon.svg", "/prism-logo-email.svg", "/api/signup", "/unsubscribe", "/privacy"}
 )
 
 # Personal access tokens, OAuth access tokens, OAuth refresh tokens. None of
@@ -1013,6 +1016,11 @@ def main() -> None:
     @app.route(f"{_URL_PREFIX}/favicon.svg", methods=["GET"])
     def favicon():
         return _FAVICON_SVG, 200, {"Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400"}
+
+    @app.route(f"{_URL_PREFIX}/privacy", methods=["GET"])
+    def privacy():
+        headers = {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=3600"}
+        return _PRIVACY_PAGE_HTML, 200, headers
 
     @app.route(f"{_URL_PREFIX}/prism-logo-email.svg", methods=["GET"])
     def prism_logo_email():
@@ -1337,7 +1345,6 @@ def main() -> None:
         the enrichment rows would still pay that cost for every local
         source up front, defeating the point.
         """
-        from extensions.ext_database import db
         from scripts.agentic_rag.ask_decision_agent import _list_available_corpora
         from services.ietf_import_service import IetfImportService
 
@@ -1478,16 +1485,8 @@ def main() -> None:
             offset = 0
             page_size = total
 
-        # Batched, and only for this page -- an owner badge is cosmetic, not
-        # worth a per-entry query across all ~45 rows on every request.
-        owner_ids = {e["owner_account_id"] for e in identities if e.get("owner_account_id")}
-        owner_emails = {}
-        if owner_ids:
-            from models.account import Account
-
-            owner_emails = dict(db.session.query(Account.id, Account.email).filter(Account.id.in_(owner_ids)).all())
-        for entry in identities:
-            entry["owner_email"] = owner_emails.get(entry.get("owner_account_id"))
+        # No owner email here: shared local sources reach other accounts, and
+        # no page used it (the privacy notice promises emails aren't shown).
 
         def _enrich(entry: dict) -> dict:
             # Identity resolution AND enrichment for one entry, run off the
