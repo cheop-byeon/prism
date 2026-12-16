@@ -85,7 +85,9 @@
   }
   .toggle-pw:hover { color: var(--text); }
   .toggle-pw svg { width: 18px; height: 18px; display: block; margin: 0 auto; }
-  button {
+  /* .btn-google is an <a> (it links to Dify's OAuth flow), so it needs the
+     same box, font and icon gap as a real <button> listed here too. */
+  button, .btn-google {
     width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
     border-radius: var(--radius-sm); padding: 10px; font-size: var(--text-md); font-weight: 600;
     font-family: var(--sans); cursor: pointer; border: 1px solid transparent;
