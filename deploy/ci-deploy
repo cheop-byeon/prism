@@ -17,9 +17,29 @@ set -euo pipefail
 # Everything is in main() so bash has parsed the whole script before the
 # fast-forward below rewrites this file on disk.
 main() {
-  local repo_dir verb sha extra branch
+  local repo_dir verb sha extra branch log_file rebuild_pid rebuild_status tail_pid lock_file old_pid
   repo_dir="$(dirname "$(realpath "$0")")/.."
   cd "$repo_dir"
+
+  # A detached rebuild from an earlier, since-disconnected invocation of
+  # this script can still be running when a new one starts (that's the
+  # whole point of detaching it -- see below). Without this check, a
+  # second overlapping deploy/rebuild would race the first one's build of
+  # the same image tags, which deploy/rebuild's own comments already warn
+  # corrupts the containerd snapshot. [ -d /proc/$pid ] rather than
+  # kill -0: the real rebuild runs as root (via sudo) and this script
+  # doesn't, so kill -0 would return the same "no" for both "gone" and
+  # "not yours to signal" -- /proc existence needs no such permission.
+  # The cmdline grep guards against the unlikely case of that pid having
+  # been reused by an unrelated process since.
+  lock_file="$repo_dir/deploy/logs/current.pid"
+  if [ -f "$lock_file" ]; then
+    old_pid="$(cat "$lock_file" 2>/dev/null || true)"
+    if [ -n "$old_pid" ] && [ -d "/proc/$old_pid" ] && grep -qa rebuild "/proc/$old_pid/cmdline" 2>/dev/null; then
+      echo "error: a previous deploy (pid $old_pid) is still running detached; wait for it to finish (see deploy/logs/) before deploying again" >&2
+      exit 1
+    fi
+  fi
 
   read -r verb sha extra <<<"${SSH_ORIGINAL_COMMAND:-}" || true
   if [ "${verb:-}" != deploy ] || ! [[ "${sha:-}" =~ ^[0-9a-f]{40}$ ]] || [ -n "${extra:-}" ]; then
@@ -46,7 +66,53 @@ main() {
   echo "==> Fast-forwarding to $sha"
   git merge --ff-only --quiet "$sha"
 
-  PULL=false sudo --preserve-env=PULL "$repo_dir/deploy/rebuild"
+  # deploy/rebuild runs under nohup rather than as a plain child of this
+  # script, so it ignores the SIGHUP a dropped SSH connection sends -- the
+  # GitHub Actions ssh-action's own command_timeout, a network blip,
+  # anything -- and can no longer be killed mid-run by it. Before this, an
+  # interrupted rebuild left containers force-recreated but not yet
+  # started and nginx never restarted to pick up their new IPs: a real
+  # outage (confirmed live, 2026-12-17), not just a red X in Actions. Now
+  # a dropped connection only loses the live log stream below; the
+  # detached rebuild keeps going to its normal end (including the nginx
+  # restart and the health wait), so a slow build finishes correctly even
+  # if the Actions run itself reports failure. Check deploy/logs/ for what
+  # a since-disconnected run actually did.
+  #
+  # nohup, not setsid: setsid forks internally whenever its caller happens
+  # to already be a process group leader, and that fork -- not the real
+  # worker -- is what $! would then capture, silently waiting on the wrong
+  # (already-exited, always-0) process instead (confirmed live: wait
+  # returned 0 for a worker that actually exited 7). nohup never forks --
+  # it only changes SIGHUP's disposition before exec -- so $! is always the
+  # real worker, which is exactly the one thing this needs to get right.
+  mkdir -p "$repo_dir/deploy/logs"
+  # Keep the most recent 20 logs; *.log is already gitignored repo-wide.
+  find "$repo_dir/deploy/logs" -maxdepth 1 -name 'rebuild-*.log' -printf '%T@ %p\n' 2>/dev/null \
+    | sort -rn | tail -n +21 | cut -d' ' -f2- | xargs -r rm -f --
+
+  log_file="$repo_dir/deploy/logs/rebuild-$(date -u +%Y%m%dT%H%M%SZ)-${sha:0:12}.log"
+  echo "==> Running deploy/rebuild detached (log: ${log_file#"$repo_dir"/})"
+  nohup env PULL=false sudo --preserve-env=PULL "$repo_dir/deploy/rebuild" >"$log_file" 2>&1 </dev/null &
+  rebuild_pid=$!
+  echo "$rebuild_pid" >"$lock_file"
+
+  # Streams the log back to this SSH session purely for visibility -- not
+  # part of the detached process above, so losing it (e.g. this connection
+  # dropping) has no effect on the actual rebuild.
+  tail -f "$log_file" --pid="$rebuild_pid" &
+  tail_pid=$!
+
+  rebuild_status=0
+  wait "$rebuild_pid" || rebuild_status=$?
+  kill "$tail_pid" 2>/dev/null || true
+  wait "$tail_pid" 2>/dev/null || true
+  rm -f "$lock_file"
+
+  if [ "$rebuild_status" -ne 0 ]; then
+    echo "error: deploy/rebuild failed (exit $rebuild_status); see ${log_file#"$repo_dir"/}" >&2
+    exit "$rebuild_status"
+  fi
   echo "==> Deployed $(git rev-parse HEAD)"
 }
 
