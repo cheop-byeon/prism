@@ -147,6 +147,16 @@ services:
       DISK_USE_READONLY_PERCENTAGE: ${WEAVIATE_DISK_USE_READONLY_PERCENTAGE:-99}
       DISK_USE_WARNING_PERCENTAGE: ${WEAVIATE_DISK_USE_WARNING_PERCENTAGE:-98}
 
+  # Prism's user help site (docs-site/), built from Markdown with MkDocs
+  # Material into static HTML and served plain -- no app code, so it
+  # doesn't share api/web's build. Reached only on the internal network;
+  # docker/nginx/prism/locations.conf's /help/ location proxies to it.
+  prism_docs:
+    build:
+      context: ..
+      dockerfile: docs-site/Dockerfile
+    restart: always
+
   # Sidecar for IETF mailing-list and Datatracker access (the ietfdata
   # library needs a newer Python than the API image); reached only on the
   # internal network.

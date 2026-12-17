@@ -1,6 +1,6 @@
-site_name: Prism docs
+site_name: Prism help
 site_description: How to use Prism, the research assistant for IETF standards
-site_url: https://prism.uiocloud.no/docs/
+site_url: https://prism.uiocloud.no/help/
 repo_url: https://github.com/cheop-byeon/prism
 edit_uri: edit/main/docs-site/docs/
 copyright: Prism, University of Oslo

@@ -1,0 +1,9 @@
+# Without this, the repo root's own .dockerignore (its context when this
+# Dockerfile has no override of its own) excludes *.md except two other
+# directories' READMEs -- which would silently strip every page in
+# docs-site/docs/, the actual content this build needs. Same allowlist
+# pattern as api/Dockerfile.dockerignore.
+*
+
+!docs-site/
+!docs-site/**
