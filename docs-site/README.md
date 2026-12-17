@@ -1,8 +1,13 @@
-# Prism docs site
+# Prism help site
 
 User documentation for Prism, built with [MkDocs](https://www.mkdocs.org) and
 the [Material](https://squidfunk.github.io/mkdocs-material/) theme. The pages
 are plain Markdown files in `docs/`, and the menu is set in `mkdocs.yml`.
+Served at [prism.uiocloud.no/help/](https://prism.uiocloud.no/help/) — see
+`Dockerfile` (builds this into static HTML), `docker-compose.prism.yaml`'s
+`prism_docs` service, and `docker/nginx/prism/locations.conf`'s `/help/`
+location. Named "help" rather than "docs" so it doesn't collide with the
+app's own "Documents" nav tab (the RFC/draft reading view).
 
 ## Preview while editing
 
