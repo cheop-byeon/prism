@@ -193,6 +193,12 @@
   .po-theme-toggle button[aria-pressed="true"] { background: var(--po-tint); color: var(--po-accent); }
   .po-theme-toggle button:hover { color: var(--po-ink); }
   .po-theme-toggle button[aria-pressed="true"]:hover { color: var(--po-accent); }
+  .po-helplink {
+    display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--po-muted);
+    text-decoration: none; background: var(--po-shell); border: 1px solid var(--po-line);
+    border-radius: 7px; padding: 5px 10px;
+  }
+  .po-helplink:hover { color: var(--po-accent); }
 
   /* Main column */
   .po-main { flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
@@ -1109,6 +1115,8 @@
     .po-top { padding: 8px 14px; gap: 10px; }
     .po-topleft #poBreadcrumb { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .po-theme-toggle button { padding: 5px 7px; }
+    .po-helplink { padding: 5px 7px; }
+    .po-helplabel { display: none; }
     .po-page { padding: 18px 14px 24px; }
     .po-title { font-size: 24px; letter-spacing: -0.5px; }
     .po-invest-title { font-size: 21px; }
@@ -1256,7 +1264,6 @@ const IS_DATA_ADMIN = __IS_DATA_ADMIN__;</script>
     <div class="po-railcaption">Recent investigations</div>
     <input id="poSessionSearch" type="text" class="po-sessionsearch" placeholder="Search sessions…">
     <div class="po-sessionlist" id="poSessionList"></div>
-    <a class="po-classiclink" href="/help/" target="_blank" rel="noopener" title="Getting started, setting up your model, and troubleshooting">Help →</a>
     <a class="po-classiclink" id="poClassicLink" href="#" target="_blank" rel="noopener" title="Fuller Sources/Usage/RFC Graph tools"__ADMIN_ONLY_HIDDEN__>Classic view →</a>
     <div class="po-profile">
       <span class="po-avatar" id="poAvatar">__ACCOUNT_INITIAL__</span>
@@ -1281,6 +1288,10 @@ const IS_DATA_ADMIN = __IS_DATA_ADMIN__;</script>
       </div>
       <div class="po-topright">
         <button type="button" id="poResearchStatusPill" class="po-pill po-research-status" hidden></button>
+        <a class="po-helplink" href="/help/" target="_blank" rel="noopener" title="Getting started, setting up your model, and troubleshooting" aria-label="Help (opens in a new tab)">
+          <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.2-2.5 3.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17.3" r="1.1" fill="currentColor"/></svg>
+          <span class="po-helplabel">Help</span>
+        </a>
         <div class="po-theme-toggle" role="group" aria-label="Theme">
           <button type="button" data-theme="light" aria-pressed="false">Light</button>
           <button type="button" data-theme="dark" aria-pressed="false">Dark</button>
