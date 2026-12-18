@@ -8,6 +8,8 @@ API key. This page shows how, step by step. If anything goes wrong, see
     Your key is used only for your own questions. Prism never runs your
     question on anyone else's key, and nobody else can use yours. It's stored
     encrypted, and you pay your model provider directly for what you use.
+    UiO students and staff can use
+    [GPT UiO's free models](#1-get-an-api-key) instead.
 
 There are three steps:
 
@@ -49,9 +51,41 @@ account. Pick one provider:
     3. Open **API keys** and click **Create new secret key**.
     4. Copy the key. It starts with `sk-`.
 
-<!-- TODO(jie): add a tab for UiO GPT, the university's own model access, if
-students can use it with Prism: where to get access, which provider to pick
-in Prism, and what to paste. -->
+=== "GPT UiO (UiO students and staff)"
+
+    If you're a student or employee at the University of Oslo, you can use
+    the free models in [GPT UiO](https://gpt.uio.no) with Prism. These are
+    open-weight models, such as GPT OSS, Kimi, Gemma and GLM, running on
+    UiO's own servers. You pay nothing.
+
+    **Get API access (once).** Using GPT UiO in the browser doesn't give
+    you API access. To get it, email UiO's GPT team and say what you'll use
+    the API for (for example: "research on IETF standards with Prism").
+    UiO handles requests about once a week. See UiO's page
+    [Order access to the GPT UiO API](https://www.uio.no/tjenester/it/ki/gpt-uio/hjelp/api/bestilling-av-tilgang-til-gpt-uio-api.html)
+    for the address and the current rules.
+
+    **Create a key.**
+
+    1. Sign in at [gpt.uio.no](https://gpt.uio.no).
+    2. Click your name at the top right, then **Mine API-nøkler** (My API
+       keys).
+    3. Click **Generer ny** (Generate new) for a key that covers the free
+       models, then click the model you want.
+    4. Copy three things: the **Nøkkel** (key), the **Base URL**
+       (`https://gpt.uio.no/api/v1`) and the **Modell (navn)** (model name,
+       for example `moonshotai/Kimi-K2.6`).
+
+    GPT UiO doesn't appear as its own provider in Prism. You add it as an
+    **OpenAI-API-compatible** provider in step 2, as described in the note
+    there.
+
+    !!! note "UiO's rules apply"
+        Your GPT UiO key is personal. Don't share it with anyone, and follow
+        [UiO's guidelines for using AI](https://www.uio.no/tjenester/ki/retningslinjer/index.html).
+        The free models have a monthly quota per model, and it resets on
+        the 1st of each month. Claude models through GPT UiO cost money and
+        need separate approval, so use the free models with Prism.
 
 !!! warning "Keep your key secret"
     Anyone with your key can spend your credit. Paste it only into Prism's
@@ -68,6 +102,19 @@ in Prism, and what to paste. -->
       and wait until it moves up into your list.
 3. On your provider, click **Add API Key** (or **Setup**).
 4. Paste your key and click **Save**.
+
+??? note "Using GPT UiO? Add it as an OpenAI-API-compatible model"
+    1. Under **Install model providers**, install **OpenAI-API-compatible**.
+    2. On it, click **Add Model** and fill in:
+        - **Model Name:** the model name you copied, exactly, for example
+          `moonshotai/Kimi-K2.6`.
+        - **API Key:** your GPT UiO key.
+        - **API endpoint URL:** `https://gpt.uio.no/api/v1`
+        - **Model context size:** `128000`
+        - **Function calling:** **Tool Call**. Prism can't do its research
+          without this.
+    3. Click **Save**. Add more models the same way, each with its own
+       name.
 
 The provider now shows as configured. If Prism says the key is wrong, see
 [Invalid API key](#invalid-api-key-or-authentication-failed).
