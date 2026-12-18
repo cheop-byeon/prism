@@ -494,8 +494,9 @@ def _render_index_page(account) -> str:
     Session cookies aren't port-scoped (confirmed live: opening it in the
     same browser landed already logged in, no separate sign-in), so
     "Settings" opens straight into Model Provider with no extra login
-    step. tab=provider was found live by clicking through Settings'
-    sidebar there and reading the URL it produces itself -- not guessed.
+    step. Dify's own route for that page is /integrations/model-provider
+    (web/app/components/plugins/plugin-routes.ts); the older
+    /apps?action=showSettings&tab=provider modal no longer opens it.
 
     __ACCOUNT_EMAIL__ / __ACCOUNT_INITIAL__: shown in the account menu,
     matching what Dify's own header shows under the account name.
