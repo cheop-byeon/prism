@@ -2048,6 +2048,18 @@ function loadRecentInvestigations() {
 // both lists come from one fetch flow) -- not called standalone here.
 
 document.getElementById('poNewBtn').addEventListener('click', () => {
+  // Starting a new investigation abandons whatever was still running, but
+  // this never cleared activeAskStop -- confirmed live: the Ask button
+  // stayed armed as "Stop" from the OLD investigation, so the next "Ask"
+  // click (meant to start the new one) silently cancelled the old one
+  // instead and never submitted the new question at all.
+  if (activeAskStop) {
+    activeAskStop();
+    activeAskStop = null;
+  }
+  const askBtnEl = document.getElementById('poAskBtn');
+  askBtnEl.disabled = false;
+  askBtnEl.textContent = 'Ask';
   go('investigation');
   paSetCameFrom(null);
   currentSessionId = null;
