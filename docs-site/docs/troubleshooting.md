@@ -41,7 +41,8 @@ own questions. Nobody else can use it, and you can remove it any time under
 **Settings > Model Provider**.
 
 **Who pays for the model?** You do, directly to your model provider. Prism
-doesn't charge anything.
+doesn't charge anything. UiO students and staff can use GPT UiO's free models
+instead: see [Set up your model](set-up-your-model.md#1-get-an-api-key).
 
 **Does using Prism from Claude or my editor cost me model credit in Prism?**
 No. Your assistant's own model writes the answer. Prism only provides the

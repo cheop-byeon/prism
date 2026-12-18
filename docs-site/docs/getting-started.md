@@ -29,7 +29,7 @@ Follow **[Set up your model](set-up-your-model.md)**, then come back here.
 
 1. In Prism, check the **Answering with** menus at the top. They should show
    the model you just set up. If they say *(default model)*, your default model
-   is used.
+   is used. If you didn't choose a default, pick your provider and model there.
 2. Type a question in the box, for example:
 
     ```text

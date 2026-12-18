@@ -8,12 +8,15 @@ API key. This page shows how, step by step. If anything goes wrong, see
     Your key is used only for your own questions. Prism never runs your
     question on anyone else's key, and nobody else can use yours. It's stored
     encrypted, and you pay your model provider directly for what you use.
+    UiO students and staff can use
+    [GPT UiO's free models](#1-get-an-api-key) instead.
 
 There are three steps:
 
 1. [Get an API key](#1-get-an-api-key) from a model provider.
 2. [Add the key to Prism](#2-add-the-key-to-prism).
-3. [Choose your default model](#3-choose-your-default-model).
+3. [Choose your default model](#3-choose-your-default-model-recommended)
+   (recommended).
 
 ## 1. Get an API key
 
@@ -49,9 +52,41 @@ account. Pick one provider:
     3. Open **API keys** and click **Create new secret key**.
     4. Copy the key. It starts with `sk-`.
 
-<!-- TODO(jie): add a tab for UiO GPT, the university's own model access, if
-students can use it with Prism: where to get access, which provider to pick
-in Prism, and what to paste. -->
+=== "GPT UiO"
+
+    If you're a student or employee at the University of Oslo, you can use
+    the free models in [GPT UiO](https://gpt.uio.no) with Prism. These are
+    open-weight models, such as GPT OSS, Kimi, Gemma and GLM, running on
+    UiO's own servers. You pay nothing.
+
+    **Get API access (once).** Using GPT UiO in the browser doesn't give
+    you API access. To get it, email UiO's GPT team and say what you'll use
+    the API for (for example: "research on IETF standards with Prism").
+    UiO handles requests about once a week. See UiO's page
+    [Order access to the GPT UiO API](https://www.uio.no/tjenester/it/ki/gpt-uio/hjelp/api/bestilling-av-tilgang-til-gpt-uio-api.html)
+    for the address and the current rules.
+
+    **Create a key.**
+
+    1. Sign in at [gpt.uio.no](https://gpt.uio.no).
+    2. Click your name at the top right, then **Mine API-nøkler** (My API
+       keys).
+    3. Click **Generer ny** (Generate new) for a key that covers the free
+       models, then click the model you want.
+    4. Copy three things: the **Nøkkel** (key), the **Base URL**
+       (`https://gpt.uio.no/api/v1`) and the **Modell (navn)** (model name,
+       for example `moonshotai/Kimi-K2.6`).
+
+    GPT UiO doesn't appear as its own provider in Prism. You add its
+    models one by one in step 2: see
+    [Add GPT UiO models](#add-gpt-uio-models), with pictures.
+
+    !!! note "UiO's rules apply"
+        Your GPT UiO key is personal. Don't share it with anyone, and follow
+        [UiO's guidelines for using AI](https://www.uio.no/tjenester/ki/retningslinjer/index.html).
+        The free models have a monthly quota per model, and it resets on
+        the 1st of each month. Claude models through GPT UiO cost money and
+        need separate approval, so use the free models with Prism.
 
 !!! warning "Keep your key secret"
     Anyone with your key can spend your credit. Paste it only into Prism's
@@ -61,29 +96,108 @@ in Prism, and what to paste. -->
 ## 2. Add the key to Prism
 
 1. In Prism, find your email at the **bottom of the left sidebar** and click
-   **Settings** under it. Prism's settings open in a new tab, on the
-   **Model Provider** page.
-2. Find your provider in the list.
-    - If it's under **Install model providers**, click **Install** on it first
-      and wait until it moves up into your list.
-3. On your provider, click **Add API Key** (or **Setup**).
-4. Paste your key and click **Save**.
+   **Settings** under it.
+
+    ![The bottom of Prism's left sidebar: your email, with the Settings link under it marked.](images/prism-settings-link.png){ width="300" }
+
+2. Prism's settings open in a new tab, on the **Model Provider** page.
+   If you ever end up somewhere else in the settings, click
+   **Integrations** in the left menu (1 in the picture), then
+   **Model Provider** (2).
+
+    ![The settings console. Integrations in the left menu is marked 1, Model Provider in the menu next to it 2, and the Install model providers list at the bottom of the page 3.](images/console-integrations.png)
+
+3. Find your provider in the list.
+    - If it's under **Install model providers** at the bottom of the page
+      (3 in the picture), click **Install** on it first and wait until it
+      moves up into your list.
+4. On your provider, click **Add API Key** (or **Setup**).
+5. Paste your key and click **Save**.
 
 The provider now shows as configured. If Prism says the key is wrong, see
 [Invalid API key](#invalid-api-key-or-authentication-failed).
 
-<!-- TODO(screenshot): Model Provider page with the OpenRouter card and its
-"Add API Key" button. -->
+!!! tip "Using GPT UiO?"
+    GPT UiO works a little differently: you add each model one by one.
+    Follow [Add GPT UiO models](#add-gpt-uio-models) below instead of
+    steps 4 and 5.
 
-## 3. Choose your default model
+### Add GPT UiO models
+
+You need the key, base URL and model name you copied from gpt.uio.no in
+[step 1](#1-get-an-api-key).
+
+**a. Install the OpenAI-API-compatible provider (only once).** On the
+**Model Provider** page, scroll down to **Install model providers** (3 in
+the picture above), find
+**OpenAI-API-compatible** and click **Install**. When it's done, it
+appears in your list of providers.
+
+**b. Open the Add Model form.** On the **OpenAI-API-compatible** card
+(1 in the picture), click **Add Model** (2).
+
+![The Model Provider page. The OpenAI-API-compatible card is marked 1, its Add Model button 2, and the Default Models button at the top right 3.](images/model-provider-page.png)
+
+**c. Fill in the top of the form.** Only the marked fields matter. Leave
+everything else as it is.
+
+<div class="grid" markdown>
+
+![The top of the Add model form, with Model Name, Model Type, API Key, API Base URL and Model context size marked 1 to 5.](images/add-model-form-top.png){ width="420" }
+
+| | Field | What to enter |
+|---|---|---|
+| 1 | **Model Name** | The model name from gpt.uio.no, exactly as written, for example `moonshotai/Kimi-K2.6`. Capital letters matter. |
+| 2 | **Model Type** | **LLM** |
+| 3 | **API Key** | Your GPT UiO key. |
+| 4 | **API Base URL** | `https://gpt.uio.no/api/v1` |
+| 5 | **Model context size** | How much text the model can read at once. See the table below. |
+
+</div>
+
+**d. Turn on tool use.** Scroll down in the form. Prism's research only
+works if the model can use tools, so set these two fields:
+
+<div class="grid" markdown>
+
+![Further down the Add model form: Function Call Type set to Tool Call (6) and Stream function calling set to Support (7).](images/add-model-form-tools.png){ width="420" }
+
+| | Field | What to choose |
+|---|---|---|
+| 6 | **Function Call Type** | **Tool Call** |
+| 7 | **Stream function calling** | **Support** |
+
+</div>
+
+**e. Click Add** at the bottom of the form. The model now appears on the
+OpenAI-API-compatible card. To add another model, repeat **b** to **e**
+with its own name and context size.
+
+These free GPT UiO models work well with Prism:
+
+| Model Name | Model context size |
+|---|---|
+| `moonshotai/Kimi-K2.6` | `260000` |
+| `google/gemma-4-31B-it` | `131072` |
+
+GPT UiO's list of models changes over time. If a name doesn't work, check
+the current name on gpt.uio.no.
+
+## 3. Choose your default model (recommended)
 
 Prism uses your **default model** unless you pick another one for a question.
+You can skip this and pick a model in the **Answering with** menus for each
+question instead, but a default saves you that step and Prism needs it for
+topic discovery.
 
 1. On the same **Model Provider** page, click **Default Models** at the top
-   right.
-2. Under **System Reasoning Model**, choose a model. See
-   [Which model should I pick?](#which-model-should-i-pick) below.
+   right (3 in the picture above).
+2. Under **System Reasoning Model** (1 in the picture below), click the
+   box and choose a model (2). You can type part of its name to find it.
+   See [Which model should I pick?](#which-model-should-i-pick) below.
 3. Click **Save**.
+
+![The Default Model Settings window. The System Reasoning Model box is marked 1, and the model moonshotai/Kimi-K2.6, found by typing "kimi", is marked 2.](images/default-model.png){ width="440" }
 
 Go back to the Prism tab and **reload the page**. The **Answering with** menus
 at the top now list your models. You're ready to
@@ -121,8 +235,10 @@ monthly spending limit.
 ### "Prism needs your own model to run this"
 
 Prism couldn't find a model of yours to use. Either no key is added yet, or
-no default model is chosen. Do [step 2](#2-add-the-key-to-prism) and
-[step 3](#3-choose-your-default-model), then reload Prism.
+the **Answering with** menus say "(default model)" but you haven't chosen a
+default. Check that [step 2](#2-add-the-key-to-prism) is done, then either
+pick a model in the **Answering with** menus, or do
+[step 3](#3-choose-your-default-model-recommended) and reload Prism.
 
 ### Invalid API key or authentication failed
 

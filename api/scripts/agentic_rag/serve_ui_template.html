@@ -1045,7 +1045,7 @@
     <button id="accountMenuBtn" type="button" class="account-avatar" title="__ACCOUNT_EMAIL__">__ACCOUNT_INITIAL__</button>
     <div class="account-dropdown" id="accountDropdown" hidden>
       <div class="account-dropdown-email">__ACCOUNT_EMAIL__</div>
-      <a class="account-dropdown-item" href="__CONSOLE_WEB_URL__/apps?action=showSettings&amp;tab=provider" target="_blank" rel="noopener">Settings</a>
+      <a class="account-dropdown-item" href="__CONSOLE_WEB_URL__/integrations/model-provider" target="_blank" rel="noopener">Settings</a>
       <a class="account-dropdown-item" id="spectrumLink" href="#" target="_blank" rel="noopener">Try the new design →</a>
       <button type="button" class="account-dropdown-item" id="accountLogoutBtn">Log out</button>
     </div>
@@ -1339,9 +1339,8 @@ const PRISM_PREFIX = "__PRISM_URL_PREFIX__";</script>
 <script>
 // Account menu -- mirrors Dify's own real header (avatar, email, Settings,
 // Log out) rather than any bespoke account UI. "Settings" opens straight
-// into the real Model Provider page (found live by clicking through
-// Settings there and reading the URL it produces: /apps?action=
-// showSettings&tab=provider) -- session cookies aren't port-scoped, so it
+// into the real Model Provider page (Dify's /integrations/model-provider
+// route) -- session cookies aren't port-scoped, so it
 // opens already signed in, no separate login step. "Log out" calls Dify's
 // own real /console/api/logout, the same one the real header's Log out
 // button calls, then returns here to show the login page.
