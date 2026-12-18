@@ -129,6 +129,23 @@ fi
 
 COMPOSE=(docker compose "${COMPOSE_FILES[@]}")
 
+# init_permissions chowns /app/api/storage and /app/plugin_daemon/storage to
+# the non-root uid both services actually run as, then marks itself done
+# with a flag file so a normal restart skips the (potentially slow,
+# recursive) chown. But every other call in this script uses --no-deps,
+# specifically to avoid touching unrelated dependencies -- which also means
+# init_permissions, a dependency of plugin_daemon, never ran again after
+# whichever VM-provisioning deploy first created these volumes. Confirmed
+# live, 2026-12-18: plugin_daemon's storage was never chowned at all --
+# only api's was -- so every plugin install/upgrade needing to write a new
+# asset failed with "permission denied", for every tenant, for months,
+# until this was noticed and the container finally run by hand. Run it
+# explicitly (not --no-deps) on every deploy instead: cheap once the flag
+# file already exists (an instant skip), and self-healing if the flag file
+# or the underlying ownership is ever lost again.
+echo "==> Ensuring storage permissions (init_permissions)"
+"${COMPOSE[@]}" up init_permissions
+
 # Dify 1.16's agent services fall back to development secrets published in
 # .env.example. Give this machine its own the first time one is missing or
 # still the published default; the values stay in docker/.env and are never
