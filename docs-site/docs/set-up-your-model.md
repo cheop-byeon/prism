@@ -15,7 +15,8 @@ There are three steps:
 
 1. [Get an API key](#1-get-an-api-key) from a model provider.
 2. [Add the key to Prism](#2-add-the-key-to-prism).
-3. [Choose your default model](#3-choose-your-default-model).
+3. [Choose your default model](#3-choose-your-default-model-recommended)
+   (recommended).
 
 ## 1. Get an API key
 
@@ -182,9 +183,12 @@ These free GPT UiO models work well with Prism:
 GPT UiO's list of models changes over time. If a name doesn't work, check
 the current name on gpt.uio.no.
 
-## 3. Choose your default model
+## 3. Choose your default model (recommended)
 
 Prism uses your **default model** unless you pick another one for a question.
+You can skip this and pick a model in the **Answering with** menus for each
+question instead, but a default saves you that step and Prism needs it for
+topic discovery.
 
 1. On the same **Model Provider** page, click **Default Models** at the top
    right (3 in the picture above).
@@ -231,8 +235,10 @@ monthly spending limit.
 ### "Prism needs your own model to run this"
 
 Prism couldn't find a model of yours to use. Either no key is added yet, or
-no default model is chosen. Do [step 2](#2-add-the-key-to-prism) and
-[step 3](#3-choose-your-default-model), then reload Prism.
+the **Answering with** menus say "(default model)" but you haven't chosen a
+default. Check that [step 2](#2-add-the-key-to-prism) is done, then either
+pick a model in the **Answering with** menus, or do
+[step 3](#3-choose-your-default-model-recommended) and reload Prism.
 
 ### Invalid API key or authentication failed
 
