@@ -1,9 +1,18 @@
 #!/usr/bin/env bash
 # Rebuild and redeploy this fork's custom-built images on the VM, then
-# restart nginx so it picks up both their new container IPs and any nginx
-# config template changes (nginx's own docker-entrypoint re-runs envsubst
-# on every container start, not just on create -- a plain `restart` is
-# enough, no `--force-recreate` needed there).
+# force-recreate nginx so it picks up both their new container IPs and any
+# nginx config template changes. docker-entrypoint.sh, nginx.conf.template,
+# proxy.conf.template and https.conf.template are each mounted as a
+# single-FILE bind (docker-compose.yaml), not a directory -- editing one
+# (even in place) commonly replaces its inode (e.g. any editor or tool that
+# writes via a temp file + rename, which is standard practice precisely to
+# make writes atomic), and a single-file bind mount keeps pointing at the
+# OLD inode until the container is recreated. A plain `restart` re-runs the
+# entrypoint and envsubst exactly as intended, but against that same stale
+# inode, so it silently keeps serving the previous content -- confirmed
+# live, 2026-12-18. --force-recreate re-resolves every mount, including
+# these, so it's required here, not optional. conf.d/ is a directory mount
+# and was never affected by this.
 #
 # This is the VM equivalent of dev/rebuild-backend + dev/start-active-dev
 # combined — there's no native `pnpm dev` frontend process on the VM like
@@ -13,11 +22,11 @@
 #
 # Usage: deploy/rebuild [service ...]
 #   No arguments: pulls the current branch, rebuilds api, worker,
-#   worker_beat, web, and (if present on this machine)
-#   ietf_decision_agent_ui, then restarts nginx.
+#   worker_beat, web, prism_docs, and (if present on this machine)
+#   ietf_decision_agent_ui, then force-recreates nginx.
 #   With arguments: rebuilds only the named services, still pulls and
-#   restarts nginx afterward regardless (it caches upstream IPs no matter
-#   which service changed).
+#   force-recreates nginx afterward regardless (it caches upstream IPs no
+#   matter which service changed).
 #   Run with sudo (Docker needs root); the git pull itself still runs as
 #   the user who invoked sudo, with that user's GitHub key.
 #   PULL=false deploy/rebuild: skips the git pull, e.g. when you've already
@@ -243,8 +252,16 @@ if [ "$HAS_MONITORING" = true ]; then
   "${COMPOSE[@]}" up -d --no-deps "${MONITORING_SERVICES[@]}"
 fi
 
-echo "==> Restarting nginx (picks up new container IPs and any config template changes)"
-"${COMPOSE[@]}" restart --no-deps nginx
+echo "==> Force-recreating nginx (picks up new container IPs and any config template changes)"
+"${COMPOSE[@]}" up -d --no-deps --force-recreate nginx
+
+# blackbox_exporter's blackbox.yml is also a single-file bind mount (same
+# staleness risk as nginx's templates above, see the file header) -- stateless
+# itself (no data to lose), so recreating it on every deploy is cheap and
+# harmless, unlike the other monitoring services just updated above.
+if [ "$HAS_MONITORING" = true ]; then
+  "${COMPOSE[@]}" up -d --no-deps --force-recreate blackbox_exporter
+fi
 
 # The api runs database migrations before it serves requests; on production
 # that has taken about 10 minutes. Fail the deploy if it never comes up.

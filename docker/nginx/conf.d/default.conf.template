@@ -5,6 +5,14 @@ server {
     server_name ${NGINX_SERVER_NAME};
     resolver 127.0.0.11 valid=30s ipv6=off;
 
+    # placeholder for an http -> https redirect, set only when
+    # NGINX_HTTPS_ENABLED=true (docker-entrypoint.sh) -- unconditional
+    # here would redirect forever on a machine with no 443 listener at
+    # all (this same server block is the only one in that case, so
+    # $scheme is always "http"). Exempts the ACME challenge location
+    # below, which must stay reachable over plain HTTP for cert renewal.
+    ${HTTP_TO_HTTPS_REDIRECT}
+
     # Prism's routes (docker/nginx/prism/, mounted by docker-compose.prism.yaml)
     include /etc/nginx/prism/*.conf;
 
