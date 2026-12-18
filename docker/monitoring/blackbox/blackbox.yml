@@ -10,3 +10,8 @@ modules:
       follow_redirects: false
       preferred_ip_protocol: ip4
       valid_status_codes: [200, 204, 301, 302, 303, 307, 308, 401, 403, 404]
+      # Only the nginx target below probes https (by container name, which
+      # never matches the cert's CN for the public hostname) -- harmless
+      # for every other, plain-http target in this module.
+      tls_config:
+        insecure_skip_verify: true

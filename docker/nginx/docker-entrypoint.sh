@@ -31,6 +31,17 @@ else
 fi
 export ACME_CHALLENGE_LOCATION
 
+# Only once there is actually a 443 listener to send browsers to -- see the
+# placeholder's own comment in default.conf.template for why this can't be
+# unconditional. The negative lookahead keeps the ACME challenge path on
+# plain HTTP regardless, since Let's Encrypt's renewal calls it that way.
+if [ "${NGINX_HTTPS_ENABLED}" = "true" ]; then
+    HTTP_TO_HTTPS_REDIRECT='if ($scheme = http) { rewrite ^(?!/\.well-known/acme-challenge/).*$ https://$host$request_uri? permanent; }'
+else
+    HTTP_TO_HTTPS_REDIRECT=''
+fi
+export HTTP_TO_HTTPS_REDIRECT
+
 env_vars=$(printenv | cut -d= -f1 | sed 's/^/$/g' | paste -sd, -)
 
 envsubst "$env_vars" < /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf
