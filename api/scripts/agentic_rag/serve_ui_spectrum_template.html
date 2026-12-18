@@ -114,10 +114,19 @@
     border-radius: 8px; padding: 9px 12px; font-size: 13px; font-weight: 600;
   }
   .po-new:hover { background: var(--po-accent); color: var(--po-shell); }
-  .po-railnav { display: flex; flex-direction: column; gap: 2px; }
+  /* The nav has grown to three groups of links, and on a laptop-height
+     window it used to squeeze the session list below to nothing (confirmed:
+     6px tall at a 683px viewport). Now the nav is the part that gives way:
+     it keeps its natural height when there's room and scrolls inside itself
+     when there isn't, while .po-sessionlist keeps a guaranteed share. */
+  .po-railnav {
+    display: flex; flex-direction: column; gap: 1px;
+    flex: 0 1 auto; min-height: 96px; overflow-y: auto; scrollbar-width: thin;
+  }
   .po-railnav button {
     display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; background: transparent;
-    border: none; border-radius: 7px; padding: 9px 10px; font-size: 13px; color: var(--po-muted);
+    border: none; border-radius: 7px; padding: 7px 10px; font-size: 13px; color: var(--po-muted);
+    flex-shrink: 0;
   }
   .po-railnav button:hover { color: var(--po-ink); }
   .po-railnav button[aria-current="page"] { background: var(--po-tint); color: var(--po-accent); }
@@ -135,7 +144,7 @@
     border-radius: 7px; padding: 6px 9px; font-size: 12px; font-family: inherit; margin-bottom: 6px;
   }
   .po-sessionsearch:focus-visible { outline: none; border-color: var(--po-accent); }
-  .po-sessionlist { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+  .po-sessionlist { flex: 1 1 0; min-height: min(240px, 35vh); overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
   .po-saved {
     display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; background: transparent;
     border: none; border-radius: 7px; padding: 8px 10px; color: var(--po-ink); font-size: 12px; cursor: pointer;
@@ -1109,6 +1118,7 @@
     /* The drawer scrolls as a whole on short screens, so the session list
        keeps a usable height instead of being squeezed to nothing by nav. */
     .po-rail { overflow-y: auto; }
+    .po-railnav { flex: none; overflow-y: visible; }
     .po-sessionlist { flex: none; min-height: 160px; overflow-y: visible; }
     .po-railnav button, .po-saved { padding-top: 11px; padding-bottom: 11px; }
 
