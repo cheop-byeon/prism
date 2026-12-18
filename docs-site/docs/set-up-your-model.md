@@ -95,14 +95,23 @@ account. Pick one provider:
 ## 2. Add the key to Prism
 
 1. In Prism, find your email at the **bottom of the left sidebar** and click
-   **Settings** under it. Prism's settings open in a new tab, on the
-   **Model Provider** page.
-2. Find your provider in the list.
-    - If it's under **Install model providers** at the bottom of the page,
-      click **Install** on it first and wait until it moves up into your
-      list.
-3. On your provider, click **Add API Key** (or **Setup**).
-4. Paste your key and click **Save**.
+   **Settings** under it.
+
+    ![The bottom of Prism's left sidebar: your email, with the Settings link under it marked.](images/prism-settings-link.png){ width="320" }
+
+2. Prism's settings open in a new tab, on the **Model Provider** page.
+   If you ever end up somewhere else in the settings, click
+   **Integrations** in the left menu (1 in the picture), then
+   **Model Provider** (2).
+
+    ![The settings console. Integrations in the left menu is marked 1, Model Provider in the menu next to it 2, and the Install model providers list at the bottom of the page 3.](images/console-integrations.png)
+
+3. Find your provider in the list.
+    - If it's under **Install model providers** at the bottom of the page
+      (3 in the picture), click **Install** on it first and wait until it
+      moves up into your list.
+4. On your provider, click **Add API Key** (or **Setup**).
+5. Paste your key and click **Save**.
 
 The provider now shows as configured. If Prism says the key is wrong, see
 [Invalid API key](#invalid-api-key-or-authentication-failed).
@@ -110,7 +119,7 @@ The provider now shows as configured. If Prism says the key is wrong, see
 !!! tip "Using GPT UiO?"
     GPT UiO works a little differently: you add each model one by one.
     Follow [Add GPT UiO models](#add-gpt-uio-models) below instead of
-    steps 3 and 4.
+    steps 4 and 5.
 
 ### Add GPT UiO models
 
@@ -118,7 +127,8 @@ You need the key, base URL and model name you copied from gpt.uio.no in
 [step 1](#1-get-an-api-key).
 
 **a. Install the OpenAI-API-compatible provider (only once).** On the
-**Model Provider** page, scroll down to **Install model providers**, find
+**Model Provider** page, scroll down to **Install model providers** (3 in
+the picture above), find
 **OpenAI-API-compatible** and click **Install**. When it's done, it
 appears in your list of providers.
 
