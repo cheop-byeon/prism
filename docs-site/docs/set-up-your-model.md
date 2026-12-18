@@ -51,7 +51,7 @@ account. Pick one provider:
     3. Open **API keys** and click **Create new secret key**.
     4. Copy the key. It starts with `sk-`.
 
-=== "GPT UiO (UiO students and staff)"
+=== "GPT UiO"
 
     If you're a student or employee at the University of Oslo, you can use
     the free models in [GPT UiO](https://gpt.uio.no) with Prism. These are
