@@ -97,7 +97,7 @@ account. Pick one provider:
 1. In Prism, find your email at the **bottom of the left sidebar** and click
    **Settings** under it.
 
-    ![The bottom of Prism's left sidebar: your email, with the Settings link under it marked.](images/prism-settings-link.png){ width="320" }
+    ![The bottom of Prism's left sidebar: your email, with the Settings link under it marked.](images/prism-settings-link.png){ width="300" }
 
 2. Prism's settings open in a new tab, on the **Model Provider** page.
    If you ever end up somewhere else in the settings, click
