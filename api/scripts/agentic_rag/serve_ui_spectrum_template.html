@@ -2864,8 +2864,9 @@ function actFocusKind(entry) {
 // Empty/negative-result phrasing, confirmed verbatim from every tool that
 // can come back with nothing (_filter_primary_source_text, _format_hits/
 // _format_evolution_hits, _search_local_source, get_rfc_relations, find_
-// related_rfc_family, search_rfc_corpus_bm25, find_similar_rfcs_by_meaning).
-const ACT_EMPTY_RE = /\(no results\)|No local matches for|No paragraph containing all of|No RFCs matched|No RFCs found for|No related-RFC family found|No obsoletes\/updates relations found|Could not (?:fetch|look up|retrieve)|search failed/i;
+// related_rfc_family, search_rfc_corpus_bm25, find_similar_rfcs_by_meaning,
+// _search_wg_minutes, _get_iesg_ballot_comments, draft sync).
+const ACT_EMPTY_RE = /\(no results\)|No local matches for|No paragraph containing all of|No RFCs matched|No RFCs found for|No related-RFC family found|No obsoletes\/updates relations found|No IESG ballot discuss\/comment text found|No minutes downloaded locally|-- no match for|Could not (?:fetch|look up|retrieve|sync)|search failed/i;
 function actClassifyOutcome(e) {
   if (e.tool === 'verify_answer') return { outcome: 'verify', count: null };
   if (e.tool === 'add_local_source') return { outcome: 'write', count: null };
