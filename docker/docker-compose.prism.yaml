@@ -113,6 +113,17 @@ services:
     environment:
       <<: *prism-env
       FORCE_VERIFYING_SIGNATURE: "false"
+      # Default (/tmp/.uv-cache) sits on the container's own overlay
+      # filesystem, while every plugin actually installs into
+      # /app/storage/cwd/... -- the bind-mounted volume, a different
+      # device. uv can't hardlink across that boundary, so it silently
+      # fell back to copying every file one at a time for every install;
+      # confirmed live, 2026-12-18, that this made a large dependency set
+      # (anthropic's) exceed the installer's 120s inactivity timeout and
+      # fail outright, while smaller ones (openai_api_compatible, ollama,
+      # openrouter) just finished slowly. Pointing the cache at the same
+      # filesystem as the install target lets uv hardlink again.
+      UV_CACHE_DIR: /app/storage/.uv-cache
 
   ssrf_proxy:
     # ubuntu/squid:latest stopped receiving updates in 2025; the _edge tags
