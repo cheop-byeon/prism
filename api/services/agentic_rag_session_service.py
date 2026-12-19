@@ -855,3 +855,81 @@ class AgenticRagSessionService:
             }
             for row in rows
         ]
+
+    @staticmethod
+    def get_per_model_observability_stats(*, days: int = 30) -> list[dict]:
+        """Tokens/latency/steps per turn, averaged and with sample standard
+        deviation, grouped by the model a turn's session actually used
+        (Conversation.model_provider/model_id -- see append_turn's own
+        comment on why those columns, not Message's, hold it).
+
+        "Steps" means one turn's tool-call count (COUNT of its own
+        MessageAgentThought rows, the same source tool_usage already
+        reads) -- a session with no tool calls at all (same-turn answer,
+        or an old turn from before model_provider/model_id were recorded)
+        still counts as zero steps, not excluded, so a flaky/quick model
+        isn't survivorship-biased out of its own average.
+
+        Sample (not population) standard deviation, since this is always a
+        subset of all turns Prism could ever run, not the full population
+        -- matches stddev_samp's own default in Postgres. A group of one
+        turn has no meaningful spread, so its *_stddev stays None rather
+        than the 0.0 a population formula would give.
+        """
+        since = naive_utc_now() - timedelta(days=days)
+
+        rows = (
+            db.session.execute(
+                sa_text("""
+                WITH turn_steps AS (
+                    SELECT
+                        m.id AS message_id,
+                        m.conversation_id,
+                        m.message_tokens + m.answer_tokens AS tokens,
+                        m.provider_response_latency AS latency,
+                        COUNT(mat.id) AS steps
+                    FROM messages m
+                    LEFT JOIN message_agent_thoughts mat ON mat.message_id = m.id
+                    WHERE m.app_id = :app_id AND m.created_at >= :since
+                        AND (m.message_tokens + m.answer_tokens) > 0
+                    GROUP BY m.id, m.conversation_id, m.message_tokens, m.answer_tokens,
+                        m.provider_response_latency
+                )
+                SELECT
+                    COALESCE(c.model_provider, '') AS model_provider,
+                    COALESCE(c.model_id, '') AS model_id,
+                    COUNT(*) AS n,
+                    AVG(ts.tokens) AS avg_tokens,
+                    STDDEV_SAMP(ts.tokens) AS stddev_tokens,
+                    AVG(ts.latency) AS avg_latency,
+                    STDDEV_SAMP(ts.latency) AS stddev_latency,
+                    AVG(ts.steps) AS avg_steps,
+                    STDDEV_SAMP(ts.steps) AS stddev_steps
+                FROM turn_steps ts
+                JOIN conversations c ON c.id = ts.conversation_id
+                GROUP BY 1, 2
+                ORDER BY n DESC
+            """),
+                {"app_id": _PRISM_APP_ID, "since": since},
+            )
+            .mappings()
+            .all()
+        )
+
+        def _round(value, digits=1):
+            return None if value is None else round(float(value), digits)
+
+        return [
+            {
+                "model_provider": row["model_provider"] or None,
+                "model_id": row["model_id"] or None,
+                "n": row["n"],
+                "avg_tokens": _round(row["avg_tokens"], 0),
+                "stddev_tokens": _round(row["stddev_tokens"], 0),
+                "avg_latency": _round(row["avg_latency"]),
+                "stddev_latency": _round(row["stddev_latency"]),
+                "avg_steps": _round(row["avg_steps"]),
+                "stddev_steps": _round(row["stddev_steps"]),
+            }
+            for row in rows
+        ]

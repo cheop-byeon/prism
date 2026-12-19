@@ -724,6 +724,9 @@
   .pm-table td { padding: 12px 8px; border-bottom: 1px solid var(--po-line); }
   .pm-table th:last-child, .pm-table td:last-child { text-align: right; }
   .pm-table small { display: block; color: var(--po-muted); font-size: 10px; }
+  .pm-chipwrap { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+  .pm-chip { background: var(--po-paper); border: 1px solid var(--po-line); border-radius: 999px; padding: 5px 12px; font-size: 11px; color: var(--po-muted); }
+  .pm-chip[aria-pressed="true"] { background: var(--po-tint); border-color: var(--po-accent); color: var(--po-accent); }
   /* RFC Graph -- ported from the prism-complete mockup's own rx-* design
      (map/chronology/list views + relationship filters + reach selector +
      inspector panel), replacing the earlier single-RFC circular SVG
@@ -5349,11 +5352,92 @@ function runUsage() {
       <div class="pm-tablewrap"><table class="pm-table"><thead><tr><th>Account</th><th>Turns</th><th>Tokens</th><th>Cost</th><th>Sessions</th></tr></thead><tbody>
         ${(data.by_account || []).length ? data.by_account.map((a) => `<tr><td>${escapeHtml(a.email)}</td><td>${a.turns.toLocaleString()}</td><td>${formatCompactNumber(a.tokens)}</td><td>$${a.cost.toFixed(4)}</td><td>${a.sessions.toLocaleString()}</td></tr>`).join('') : '<tr><td colspan="5" class="corpora-hint">No activity in this range.</td></tr>'}
       </tbody></table></div>
+      ${renderByModel(data.by_model)}
       ${renderMcpUsage(data.mcp)}
     `;
   }).catch((err) => {
     bodyEl.innerHTML = `<div class="po-error">${escapeHtml(err.message || 'Could not load usage data.')}</div>`;
   });
+}
+
+// By model: avg±stddev tokens/response-time/tool-call-steps per turn, from
+// /api/observability's by_model (AgenticRagSessionService.
+// get_per_model_observability_stats). Filtering is client-side -- the
+// backend already returns every model's row for the date range in one
+// shot, so toggling a provider/model chip just re-renders from the data
+// already in hand, no refetch. State lives at module scope (not per-call)
+// so a metric switch or chip toggle survives independently of the date
+// range re-fetch that rebuilds the whole Usage body.
+let pmByModelData = [];
+const pmHiddenProviders = new Set();
+const pmHiddenModels = new Set();
+let pmByModelMetric = 'tokens';
+const PM_METRIC_DEFS = {
+  tokens: { label: 'Tokens / turn', fmt: (n) => formatCompactNumber(n) },
+  latency: { label: 'Response time / turn', fmt: (n) => `${n.toFixed(1)}s` },
+  steps: { label: 'Tool-call steps / turn', fmt: (n) => n.toFixed(1) },
+};
+function pmProviderLabel(provider) {
+  if (!provider) return 'Unknown';
+  return provider.split('/')[1] || provider;
+}
+function pmModelLabel(row) {
+  return row.model_id || 'Unknown (older sessions)';
+}
+function pmSetMetric(metric) {
+  pmByModelMetric = metric;
+  const el = document.getElementById('poByModelSection');
+  if (el) el.outerHTML = renderByModel(pmByModelData);
+}
+function pmToggleProvider(provider) {
+  if (pmHiddenProviders.has(provider)) pmHiddenProviders.delete(provider); else pmHiddenProviders.add(provider);
+  const el = document.getElementById('poByModelSection');
+  if (el) el.outerHTML = renderByModel(pmByModelData);
+}
+function pmToggleModel(modelId) {
+  if (pmHiddenModels.has(modelId)) pmHiddenModels.delete(modelId); else pmHiddenModels.add(modelId);
+  const el = document.getElementById('poByModelSection');
+  if (el) el.outerHTML = renderByModel(pmByModelData);
+}
+function renderByModel(byModel) {
+  pmByModelData = byModel || [];
+  const providers = [...new Set(pmByModelData.map((r) => r.model_provider || ''))];
+  const models = [...new Set(pmByModelData.map((r) => r.model_id || ''))];
+  const visible = pmByModelData.filter(
+    (r) => !pmHiddenProviders.has(r.model_provider || '') && !pmHiddenModels.has(r.model_id || '')
+  );
+  const def = PM_METRIC_DEFS[pmByModelMetric];
+  const avgKey = `avg_${pmByModelMetric}`;
+  const sdKey = `stddev_${pmByModelMetric}`;
+  const maxVal = Math.max(0.01, ...visible.map((r) => r[avgKey] || 0));
+  const chart = visible.length ? `<div class="pm-chart">${visible.map((row) => {
+    const avg = row[avgKey] || 0;
+    const sd = row[sdKey];
+    const title = `${pmModelLabel(row)} (${pmProviderLabel(row.model_provider)}): ${def.fmt(avg)}${sd != null ? ` ± ${def.fmt(sd)}` : ''}, n=${row.n}`;
+    return `<div class="pm-barcolumn">
+        <button type="button" class="pm-bar" style="height:${Math.max(2, (avg / maxVal) * 110)}px" title="${escapeHtml(title)}"></button>
+        <small>${escapeHtml(pmModelLabel(row))}</small>
+      </div>`;
+  }).join('')}</div>` : '<p class="corpora-hint">No models selected, or no activity in this range.</p>';
+  const table = `<div class="pm-tablewrap"><table class="pm-table"><thead><tr>
+      <th>Model</th><th>Provider</th><th>Turns</th><th>Avg tokens</th><th>Avg time</th><th>Avg steps</th></tr></thead><tbody>
+    ${visible.length ? visible.map((row) => `<tr>
+        <td>${escapeHtml(pmModelLabel(row))}</td>
+        <td>${escapeHtml(pmProviderLabel(row.model_provider))}</td>
+        <td>${row.n.toLocaleString()}</td>
+        <td>${row.avg_tokens != null ? formatCompactNumber(row.avg_tokens) : '—'}${row.stddev_tokens != null ? `<small>± ${formatCompactNumber(row.stddev_tokens)}</small>` : ''}</td>
+        <td>${row.avg_latency != null ? row.avg_latency.toFixed(1) + 's' : '—'}${row.stddev_latency != null ? `<small>± ${row.stddev_latency.toFixed(1)}s</small>` : ''}</td>
+        <td>${row.avg_steps != null ? row.avg_steps.toFixed(1) : '—'}${row.stddev_steps != null ? `<small>± ${row.stddev_steps.toFixed(1)}</small>` : ''}</td>
+      </tr>`).join('') : '<tr><td colspan="6" class="corpora-hint">No models selected, or no activity in this range.</td></tr>'}
+    </tbody></table></div>`;
+  return `<div id="poByModelSection">
+      <div class="po-sectionhead"><h2>By model</h2><small>Average ± standard deviation per turn, across every session in this range</small></div>
+      <div class="pm-chipwrap">${Object.entries(PM_METRIC_DEFS).map(([key, d]) => `<button type="button" class="pm-chip" aria-pressed="${key === pmByModelMetric}" onclick="pmSetMetric('${key}')">${escapeHtml(d.label)}</button>`).join('')}</div>
+      <div class="pm-chipwrap">${providers.map((p) => `<button type="button" class="pm-chip" aria-pressed="${!pmHiddenProviders.has(p)}" onclick="pmToggleProvider('${escapeHtml(p).replace(/'/g, "\\'")}')">${escapeHtml(pmProviderLabel(p))}</button>`).join('')}</div>
+      <div class="pm-chipwrap">${models.map((m) => `<button type="button" class="pm-chip" aria-pressed="${!pmHiddenModels.has(m)}" onclick="pmToggleModel('${escapeHtml(m).replace(/'/g, "\\'")}')">${escapeHtml(m || 'Unknown')}</button>`).join('')}</div>
+      ${chart}
+      ${table}
+    </div>`;
 }
 
 // MCP calls: from people's own AI assistants. No model runs on Prism's side
