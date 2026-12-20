@@ -2725,6 +2725,7 @@ def main() -> None:
         days = max(1, min(90, days))
         stats = AgenticRagSessionService.get_observability_stats(days=days)
         stats["by_account"] = AgenticRagSessionService.get_per_account_observability_stats(days=days)
+        stats["by_model"] = AgenticRagSessionService.get_per_model_observability_stats(days=days)
         from services.prism_mcp_usage_service import PrismMcpUsageService
 
         stats["mcp"] = PrismMcpUsageService.stats(days=days)
