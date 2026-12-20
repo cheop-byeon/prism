@@ -76,7 +76,12 @@ services:
       - --housekeeping_interval=30s
       - --store_container_labels=false
       - --whitelisted_container_labels=com.docker.compose.service
-      - --disable_metrics=advtcp,cpu_topology,cpuset,hugetlb,memory_numa,percpu,process,referenced_memory,resctrl,sched,tcp,udp
+      # "disk" (per-container filesystem usage) makes cAdvisor walk every
+      # container's files on each housekeeping pass. On a slow cloud volume
+      # that alone saturated the disk and made image builds time out.
+      # No dashboard or alert uses container_fs_*; host disk usage comes
+      # from node_exporter, and per-container disk I/O (diskIO) stays on.
+      - --disable_metrics=advtcp,cpu_topology,cpuset,disk,hugetlb,memory_numa,percpu,process,referenced_memory,resctrl,sched,tcp,udp
     volumes:
       - /:/rootfs:ro
       - /var/run:/var/run:ro
