@@ -345,6 +345,22 @@ _VERIFY_INSTRUCTION = _load_skill("verify_skill.md")
 # room for the model's own self-directed searches/fetches/re-verification.
 _MAX_ITERATIONS = 10
 
+# How many of the final iterations are reserved for the forced safety nets
+# (see _dispatch_tool_call's own three "Safety net #..." blocks) -- a plain
+# research question that keeps calling tools every single round never
+# naturally reaches the "model stopped calling tools" branch those checks
+# live in, so without this the nets were budgeted in name only: confirmed
+# live, a question that drove 181 citations across 8 distinct tools never
+# once paused, hit the final forced-answer round directly, and verify_answer
+# never ran at all. Once the loop enters its last _SAFETY_NET_RESERVE
+# rounds with any net still unsatisfied, tools are withheld that round too
+# (same as the true final round, just without claiming to be it) so the
+# model is pushed into the same branch early enough for the real checks
+# below to actually run, with one round of slack for a failed verify_answer
+# to retry past a transient error (confirmed live: two gpt.uio.no timeouts
+# in a row on one question) rather than being accepted as done forever.
+_SAFETY_NET_RESERVE = 4
+
 # Single source of truth for "no model was picked" -- ask() and
 # decision_thread() each used to hardcode this pair as their own default
 # parameter values, which could silently drift out of sync on a future
@@ -2758,6 +2774,16 @@ def _verify_answer(
 # format the verifier is asked to follow.
 _CLAIM_LABEL_RE = re.compile(r"^CLAIM \[(\d+)\]:\s*(stated|inferred|unresolved)\s*$", re.IGNORECASE | re.MULTILINE)
 
+# verify_skill.md requires the verifier to end every real response with
+# exactly one of these two lines. Matching on this (not just "the call
+# didn't raise") is what lets _dispatch_tool_call tell a genuine
+# verification apart from _verify_answer's own early-return guidance
+# strings ("No evidence has been retrieved yet...") and from the
+# "verify_answer failed: <network error>" text _run_tool_call's own
+# exception handler writes in its place -- neither ends with a VERDICT
+# line, so neither can be mistaken for a real pass.
+_VERIFY_VERDICT_RE = re.compile(r"^VERDICT:\s*(?:no issues found|issues found)\s*$", re.IGNORECASE | re.MULTILINE)
+
 
 def _parse_claim_labels(verify_response: str) -> dict[int, str]:
     """Extracts verify_answer's per-citation classification into
@@ -3219,8 +3245,19 @@ def ask(
     claim_labels: dict[int, str] | None = None,
     evidence: list[dict] | None = None,
     viewer_account_id: str | None = None,
+    verify_status: list[str] | None = None,
 ) -> str:
     """... (see module docstring for the full design).
+
+    verify_status: an output param, same single-value-via-list convention
+    as `usage` -- _finish appends exactly one of "ok" (verify_answer ran
+    and returned a real VERDICT at least once), "failed" (it ran at least
+    once but never returned one -- e.g. the gpt.uio.no timeouts confirmed
+    live), or "not_run" (never called at all). A caller (serve_ui.py) that
+    saves this onto the message can show a reader a plain "this answer
+    couldn't be fully fact-checked" signal instead of leaving every
+    citation's claim_labels entry silently absent, which looked
+    indistinguishable from a citation the verifier actually rejected.
 
     max_iterations: overrides _MAX_ITERATIONS for this call (None keeps the
     default). extra_instruction: appended to the system prompt for this call
@@ -3526,7 +3563,8 @@ def ask(
 
     mailarchive_called = False
     mailarchive_forced = False
-    verify_called = False
+    verify_called = False  # only True once _verify_answer actually returns a real VERDICT, not merely on dispatch
+    verify_attempted = False  # True the moment verify_answer runs at all, success or failure -- see verify_status
     verify_forced = False
     discovery_called = False
     discovery_forced = False
@@ -3710,6 +3748,8 @@ def ask(
             claim_labels.update(_parse_claim_labels(last_verify_response))
         if evidence is not None:
             evidence.extend(numbered_evidence)
+        if verify_status is not None:
+            verify_status.append("ok" if verify_called else ("failed" if verify_attempted else "not_run"))
         return final
 
     def _run_tool_call(
@@ -3784,7 +3824,7 @@ def ask(
         # ruff's FURB154 wants these merged, which would violate E501 instead.
         nonlocal mailarchive_called, last_evolution_call, verify_called, discovery_called  # noqa: FURB154
         nonlocal evolution_dataset_id_candidate, mailarchive_dataset_id_candidate
-        nonlocal last_verify_response
+        nonlocal last_verify_response, verify_attempted
 
         if scoped_draft_name and tool_name != discovery_tool_name:
             # Deterministic scope enforcement, not a prompt request -- see
@@ -3952,8 +3992,19 @@ def ask(
             draft_answer = args.get("draft_answer", "")
             if verbose:
                 print(f"[iter {iteration}] {tool_name} draft_answer_len={len(draft_answer)}", file=sys.stderr)
-            verify_called = True
+            verify_attempted = True
             last_verify_response = _verify_answer(draft_answer, evidence_log, model_instance, usage_sink=usage_log)
+            # Only a real VERDICT line counts as verified -- confirmed live
+            # that a call dispatched fine but the verifier itself then
+            # failed outright (two gpt.uio.no timeouts in a row on one
+            # real question) used to still set verify_called = True here
+            # unconditionally, on dispatch rather than success, so the
+            # safety net below never got a chance to retry it and the
+            # answer shipped with every citation unclassified -- see
+            # _VERIFY_VERDICT_RE's own comment for the three cases this
+            # tells apart.
+            if _VERIFY_VERDICT_RE.search(last_verify_response):
+                verify_called = True
             return last_verify_response
 
         if tool_name == minutes_tool_name:
@@ -4088,16 +4139,41 @@ def ask(
         # all floors are satisfied, or once the model does everything on its
         # own, tool-free rounds are forced to guarantee termination.
         is_last = iteration == effective_max_iterations
+        # Whether any of the three safety nets below would still fire if the
+        # model stopped calling tools right now -- same three conditions as
+        # the "if not tool_calls" branch's own checks, kept in sync with
+        # them rather than factored out, since the real checks there are
+        # what actually forces the tool call and must stay the source of
+        # truth. Recomputed every iteration since these inputs (the
+        # candidates, verify_called) change as the loop runs.
+        needs_safety_net = (
+            (
+                not evolution_dataset_id_candidate
+                and not mailarchive_dataset_id_candidate
+                and not (discovery_called or discovery_forced)
+                and not verify_called
+            )
+            or (not (mailarchive_called or mailarchive_forced) and mailarchive_dataset_id_candidate)
+            or not verify_called
+        )
+        # See _SAFETY_NET_RESERVE's own comment: a model that keeps calling
+        # tools every round never naturally reaches the branch the safety
+        # nets live in, so the last few rounds withhold tools too -- same
+        # mechanism as is_last, just not claiming to be the absolute final
+        # round, so a net can still fire and `continue` into a later
+        # reserved round rather than everything being crammed into one.
+        reserved = (not is_last) and needs_safety_net and iteration > effective_max_iterations - _SAFETY_NET_RESERVE
         if cancel_event is not None and cancel_event.is_set():
             return _finish(f"Cancelled by user after {iteration - 1} step(s).")
         if on_event:
             on_event({"stage": "thinking"})
-        # is_last drops `tools` to [] alone to force a stop, but a weaker
-        # model (confirmed live: Haiku 4.5) can read the empty tool list as
-        # "no results this round" rather than "no tools exist anymore" and
-        # respond with more search narration instead of an answer. Spelling
-        # it out here as an explicit final message removes that ambiguity
-        # rather than relying on every model to infer it from an empty list.
+        # is_last/reserved drop `tools` to [] alone to force a stop, but a
+        # weaker model (confirmed live: Haiku 4.5) can read the empty tool
+        # list as "no results this round" rather than "no tools exist
+        # anymore" and respond with more search narration instead of an
+        # answer. Spelling it out here as an explicit message removes that
+        # ambiguity rather than relying on every model to infer it from an
+        # empty list.
         call_messages = prompt_messages
         if is_last:
             call_messages = [
@@ -4107,6 +4183,18 @@ def ask(
                         "You have no more tool calls available -- this is your final turn. "
                         "Do not describe a search you would run; write your complete answer to "
                         "the original question now, using only the evidence already gathered above."
+                    )
+                ),
+            ]
+        elif reserved:
+            call_messages = [
+                *prompt_messages,
+                UserPromptMessage(
+                    content=(
+                        "No tool calls are available this round -- write your best complete answer "
+                        "to the original question now, using only the evidence already gathered "
+                        "above. Do not describe a search you would run; you may get a chance to "
+                        "revise after a fact-check."
                     )
                 ),
             ]
@@ -4124,7 +4212,7 @@ def ask(
             # provider's reasoning model of the budget it needed to answer
             # at all (its own <think> block alone used up the whole cap).
             model_parameters={"temperature": 0.3},
-            tools=[] if is_last else tools,
+            tools=[] if (is_last or reserved) else tools,
             stop=[],
             stream=False,
         )
@@ -4205,9 +4293,15 @@ def ask(
                 )
                 continue
 
-            if not (verify_called or verify_forced):
+            if not verify_called:
                 # Safety net #2: never let a final answer through without at
-                # least one verify_answer pass over it.
+                # least one verify_answer pass that actually succeeded --
+                # deliberately checks verify_called, not verify_forced, so
+                # a prior attempt that was forced but then failed (a
+                # network error, not a rejection) gets retried here instead
+                # of being accepted as done forever. Each retry still costs
+                # a real iteration, so this is naturally bounded by
+                # _SAFETY_NET_RESERVE/the overall budget, not unbounded.
                 verify_forced = True
                 if verbose:
                     print(f"[forced] {verify_tool_name}", file=sys.stderr)

@@ -511,6 +511,13 @@ class AgenticRagSessionService:
                     "claim_labels": meta.get("claim_labels", {}),
                     "evidence": meta.get("evidence", []),
                     "draft": meta.get("draft"),
+                    # Older turns saved before this field existed have no
+                    # key for it at all -- "ok" (not "not_run") is the
+                    # right default for those, so a pre-existing session
+                    # doesn't suddenly show an unverified banner it never
+                    # had; only a turn that actually recorded a status
+                    # shows one.
+                    "verify_status": meta.get("verify_status", "ok"),
                     "created_at": row.created_at.isoformat() + "Z",  # see list_sessions' own note
                     "feedback": feedback_row.rating.value if feedback_row else None,
                     "usage": {
@@ -544,6 +551,7 @@ class AgenticRagSessionService:
         claim_labels: dict | None = None,
         evidence: list | None = None,
         draft: str | None = None,
+        verify_status: str | None = None,
     ) -> str:
         usage = usage or {}
         message = Message(
@@ -575,7 +583,22 @@ class AgenticRagSessionService:
             # this -- already true of the live (non-reloaded) SSE path too,
             # via jsonify, so both paths hand the frontend the same shape.
             message_metadata=json.dumps(
-                {"tier": tier, "claim_labels": claim_labels or {}, "evidence": evidence or [], "draft": draft}
+                {
+                    "tier": tier,
+                    "claim_labels": claim_labels or {},
+                    "evidence": evidence or [],
+                    "draft": draft,
+                    # "ok" / "failed" / "not_run" -- see ask_decision_agent.py's
+                    # own verify_status docstring. Distinct from claim_labels
+                    # being empty: that alone can't tell a reader "the
+                    # verifier rejected every citation" apart from "the
+                    # verifier never got to run at all" (confirmed live,
+                    # twice: an iteration-budget exhaustion and a gpt.uio.no
+                    # timeout that both left claim_labels at {} with no
+                    # signal of which happened), so the frontend reads this
+                    # instead of trying to infer it from an empty dict.
+                    "verify_status": verify_status or "not_run",
+                }
             ),
         )
         db.session.add(message)
