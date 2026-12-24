@@ -569,6 +569,12 @@
      existing 5-heading agent_skill.md convention (Decision/Rationale/
      Alternatives/Evolution/Uncertainty), rendered with the mockup's own
      po-brief/po-claim visual language rather than a plain answer block. */
+  .po-verifybanner {
+    display: flex; align-items: flex-start; gap: 8px; background: color-mix(in srgb, var(--po-warn) 10%, var(--po-paper));
+    border: 1px solid var(--po-warn); border-radius: 10px; padding: 10px 14px; margin-bottom: 12px;
+    font-size: 12px; line-height: 1.5; color: var(--po-ink);
+  }
+  .po-verifybanner b { color: var(--po-warn); }
   .po-brief { background: var(--po-paper); border: 1px solid var(--po-line); border-radius: 12px; padding: 20px; }
   .po-brief-lede { font: 13px/1.7 var(--po-serif); margin: 8px 0 4px; color: var(--po-muted); }
   .po-claim { border-top: 1px solid var(--po-line); margin-top: 14px; padding-top: 12px; }
@@ -2756,9 +2762,23 @@ function deriveStatusPills(answerText) {
   return pills.join('');
 }
 
-function renderDecisionBrief(answerText, claimLabels) {
+// verifyStatus: "ok" (default, including every turn saved before this
+// field existed) renders nothing extra. "failed" or "not_run" means
+// verify_answer never actually completed for this answer -- the citations
+// below are real, retrieved evidence, but none of them were fact-checked,
+// so a reader should know that up front rather than discovering it one
+// citation click at a time (confirmed live, twice, that that's exactly
+// what happened before this existed).
+function renderDecisionBrief(answerText, claimLabels, verifyStatus) {
   const parts = String(answerText || '').split(_BRIEF_HEADING_RE);
   let html = '';
+  if (verifyStatus && verifyStatus !== 'ok') {
+    html += `<div class="po-verifybanner">&#9888;&#65039; <span><b>Not fact-checked.</b> `
+      + (verifyStatus === 'failed'
+        ? `The verification step failed to run for this answer (a transient error on the model's end). `
+        : `This answer finished before a verification pass could run. `)
+      + `The citations below are real, retrieved evidence, but none of them were checked against the claims they support.</span></div>`;
+  }
   if (parts.length === 1) {
     html = `<p class="po-brief-lede">${renderClaimText(answerText, claimLabels)}</p>`;
   } else {
@@ -2809,10 +2829,23 @@ document.getElementById('poConversation').addEventListener('click', (e) => {
   let item = null;
   if (raw) {
     const status = claimLabels[n];
+    // A citation verify_answer actually classified as unresolved is a real
+    // rejection; one with no entry at all here was simply never checked --
+    // verify_answer never ran, failed outright, or (even on a run that
+    // otherwise succeeded) never emitted a CLAIM line for this specific
+    // number. Those used to render identically ("Does not establish"),
+    // which made a perfectly good, un-reviewed citation look actively
+    // disproven -- confirmed live on two real answers where the cited text
+    // was a verbatim match for its claim. `status === undefined` is the
+    // "never checked" case; only an explicit 'unresolved' is a real reject.
+    let relation;
+    if (status === 'stated' || status === 'inferred') relation = 'Supports';
+    else if (status === 'unresolved') relation = 'Does not establish';
+    else relation = 'Not yet verified';
     item = {
       label: EVIDENCE_KIND_LABELS[raw.kind] || 'Source',
       excerpt: raw.text,
-      relation: (status === 'stated' || status === 'inferred') ? 'Supports' : 'Does not establish',
+      relation,
     };
   }
   openEvidencePanel(n, item);
@@ -2881,7 +2914,19 @@ function actFocusKind(entry) {
 // _search_wg_minutes, _get_iesg_ballot_comments, draft sync).
 const ACT_EMPTY_RE = /\(no results\)|No local matches for|No paragraph containing all of|No RFCs matched|No RFCs found for|No related-RFC family found|No obsoletes\/updates relations found|No IESG ballot discuss\/comment text found|No minutes downloaded locally|-- no match for|Could not (?:fetch|look up|retrieve|sync)|search failed/i;
 function actClassifyOutcome(e) {
-  if (e.tool === 'verify_answer') return { outcome: 'verify', count: null };
+  // verify_answer's own observation starts with this exact prefix when the
+  // call itself failed (a network error, not a rejection -- see
+  // _run_tool_call's own exception handler) rather than returning a real
+  // VERDICT. This used to be reported as a plain 'verify' outcome
+  // unconditionally, so a fact-check that errored out twice in a row
+  // (confirmed live: two gpt.uio.no timeouts) still showed as a normal,
+  // successful checkpoint in the activity panel.
+  if (e.tool === 'verify_answer') {
+    if (e.observationPreview && /^verify_answer failed/i.test(e.observationPreview)) {
+      return { outcome: 'error', count: null };
+    }
+    return { outcome: 'verify', count: null };
+  }
   if (e.tool === 'add_local_source') return { outcome: 'write', count: null };
   const text = e.observationPreview;
   if (!text) return { outcome: 'unknown', count: null };
@@ -2996,6 +3041,7 @@ function actEntryExcerpt(e, maxLen) {
   if (e.reason) return actTruncate(e.reason, maxLen);
   if (e.outcome === 'write') return 'Pulled as a new local source.';
   if (e.outcome === 'verify') return 'Checked the draft answer against evidence gathered so far.';
+  if (e.outcome === 'error') return 'This fact-check call failed to run -- see below for why.';
   if (e.observationPreview) return actTruncate(e.observationPreview, maxLen);
   return activityComplete ? 'No outcome recorded for this call.' : 'Still running…';
 }
@@ -3045,6 +3091,7 @@ function actVisitText(ev) {
   if (ev.anyMatch) return 'Found something';
   if (ev.emptyCount) return `${ev.count > 1 ? ev.count + ' calls, ' : ''}no matches`;
   if (ev.repLast.outcome === 'verify') return 'Verification checkpoint';
+  if (ev.repLast.outcome === 'error') return 'Check failed';
   if (ev.repLast.outcome === 'write') return 'Pulled as a local source';
   return 'Outcome not recorded';
 }
@@ -3160,7 +3207,7 @@ function actRenderDetail() {
   document.getElementById('poActVisits').innerHTML = entries.map((e) => {
     const queryTag = e.args && e.args.query
       ? `<span class="po-actquerytag">&ldquo;${escapeHtml(actTruncate(String(e.args.query), 40))}&rdquo;</span>` : '';
-    return `<div class="po-actvisit${e.outcome === 'empty' ? ' empty' : ''}">`
+    return `<div class="po-actvisit${(e.outcome === 'empty' || e.outcome === 'error') ? ' empty' : ''}">`
       + `<span class="po-acttool">${escapeHtml(toolLabel(e.tool))}</span>${queryTag}`
       + `<span class="po-actoutcome">${escapeHtml(actEntryExcerpt(e, 200))}</span></div>`;
   }).join('');
@@ -3194,7 +3241,8 @@ function actRenderLog() {
       : e.outcome === 'fetched' ? 'Full text retrieved'
       : e.outcome === 'empty' ? 'No matches'
       : e.outcome === 'write' ? 'Pulled locally'
-      : e.outcome === 'verify' ? 'Verification checkpoint' : 'Running…';
+      : e.outcome === 'verify' ? 'Verification checkpoint'
+      : e.outcome === 'error' ? 'Check failed' : 'Running…';
     return `<div class="po-actlogrow"><span class="po-acttool">${escapeHtml(e.title)}</span>`
       + `<span class="po-actoutcome">${escapeHtml(actFocus(e))} &middot; ${escapeHtml(text)}</span></div>`;
   }).join('');
@@ -3611,7 +3659,7 @@ function runAsk() {
       const scope = scopeLabel(msg.data.trace);
       render(
         `<div class="po-pill">${escapeHtml(scope)}</div>`
-        + renderDecisionBrief(msg.data.answer, msg.data.claim_labels)
+        + renderDecisionBrief(msg.data.answer, msg.data.claim_labels, msg.data.verify_status)
         + renderFeedback(msg.data.message_id, null, msg.data.answer)
         + renderUsage(msg.data.usage)
       );
@@ -3682,7 +3730,7 @@ function renderStaticTurn(t) {
   const scope = scopeLabel(t.trace);
   turn.innerHTML = `<div class="po-q"><strong>Q:</strong> ${escapeHtml(t.query)}</div>`
     + `<div class="po-pill">${escapeHtml(scope)}</div>`
-    + renderDecisionBrief(t.answer, t.claim_labels)
+    + renderDecisionBrief(t.answer, t.claim_labels, t.verify_status)
     + renderFeedback(t.message_id, t.feedback || null, t.answer)
     + renderUsage(t.usage);
   return turn;

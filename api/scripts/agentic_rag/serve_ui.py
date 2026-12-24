@@ -2597,6 +2597,7 @@ def main() -> None:
                 usage: list[dict] = []
                 claim_labels: dict[int, str] = {}
                 evidence: list[dict] = []
+                verify_status: list[str] = []
                 answer = ask_decision_agent(
                     query=query,
                     draft=draft,
@@ -2610,9 +2611,11 @@ def main() -> None:
                     claim_labels=claim_labels,
                     evidence=evidence,
                     viewer_account_id=account.id,
+                    verify_status=verify_status,
                     **model_kwargs,
                 )
                 usage_summary = usage[0] if usage else None
+                verify_status_value = verify_status[0] if verify_status else "not_run"
                 message_id = AgenticRagSessionService.append_turn(
                     session_id=session_id,
                     account=account,
@@ -2626,6 +2629,7 @@ def main() -> None:
                     claim_labels=claim_labels,
                     evidence=evidence,
                     draft=draft,
+                    verify_status=verify_status_value,
                 )
                 # _summarize_usage's total_price is a Decimal -- fine for the
                 # DB column above, but the SSE payload below goes through a
@@ -2650,6 +2654,7 @@ def main() -> None:
                     "usage": usage_for_client,
                     "claim_labels": claim_labels,
                     "evidence": evidence,
+                    "verify_status": verify_status_value,
                 }
             finally:
                 _ACTIVE_CANCEL_EVENTS.pop(request_id, None)
