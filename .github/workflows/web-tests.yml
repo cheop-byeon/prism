@@ -28,7 +28,7 @@ jobs:
           cache-save: 'false'
 
       - name: Setup Python for in-memory Console schema export
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           python-version: '3.13'
@@ -82,7 +82,7 @@ jobs:
 
       # Codecov combines the shard uploads under the same commit and web flag.
       - name: Report coverage
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: web/coverage/coverage-final.json
           disable_search: true
@@ -129,7 +129,7 @@ jobs:
 
       - name: Report browser coverage
         if: ${{ !cancelled() && hashFiles('web/coverage/coverage-final.json') != '' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: web/coverage/coverage-final.json
           disable_search: true
@@ -189,7 +189,7 @@ jobs:
           retention-days: 7
 
       - name: Report coverage
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: packages/dify-ui/coverage/coverage-final.json
           disable_search: true
